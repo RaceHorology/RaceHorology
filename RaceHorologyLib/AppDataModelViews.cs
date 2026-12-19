@@ -1512,21 +1512,26 @@ namespace RaceHorologyLib
   internal class PenaltyRunResultWithPosition : RunResultWithPosition
   {
     protected TimeSpan? _cutOffTime;
-    public PenaltyRunResultWithPosition(RunResult result)
+    protected bool _penaltyBySlowTime;
+    public PenaltyRunResultWithPosition(RunResult result, bool penaltyBySlowTime = true)
       : base(result)
     {
+      _penaltyBySlowTime = penaltyBySlowTime;
     }
-    public PenaltyRunResultWithPosition(RaceParticipant rp)
+    public PenaltyRunResultWithPosition(RaceParticipant rp, bool penaltyBySlowTime = true)
       : base(rp)
     {
+      _penaltyBySlowTime = penaltyBySlowTime;
     }
 
     public virtual void SetCutOffTime(TimeSpan? time)
     {
       if (_cutOffTime != time)
       {
+        var runTimeBefore = GetRunTime();
+        var resultCodeBefore = ResultCode;
         _cutOffTime = time;
-        if (base.GetRunTime() != GetRunTime())
+        if (runTimeBefore != GetRunTime() || resultCodeBefore != ResultCode)
         {
           NotifyPropertyChanged(propertyName: nameof(Runtime));
           NotifyPropertyChanged(propertyName: nameof(ResultCode));
@@ -1537,12 +1542,15 @@ namespace RaceHorologyLib
 
     protected bool applyPenaltyByResultCode()
     {
+      // Without a cut off time (no valid time in the group) the original result stays
+      if (_cutOffTime == null)
+        return false;
       var rc = base.ResultCode;
       return rc == EResultCode.NQ || rc == EResultCode.NiZ || rc == EResultCode.DIS;
     }
     protected bool applyPenaltyByTime()
     {
-      return _cutOffTime != null && _cutOffTime < base.GetRunTime();
+      return _penaltyBySlowTime && _cutOffTime != null && _cutOffTime < base.GetRunTime();
     }
 
     public virtual TimeSpan? OrgRuntime { get { return base.GetRunTime(); } }
@@ -1573,7 +1581,11 @@ namespace RaceHorologyLib
 
   public class PenaltyRaceRunResultViewProvider : RaceRunResultViewProvider
   {
-    public enum EMode { BestPlusPercentage, BestPlusSeconds };
+    /// <summary>
+    /// BestPlus*: penalty time, applied to NiZ/DIS/NQ and to times slower than it.
+    /// WorstPlusSeconds: "Sollzeit" (worst valid time + seconds), applied to NiZ/DIS/NQ only.
+    /// </summary>
+    public enum EMode { BestPlusPercentage, BestPlusSeconds, WorstPlusSeconds };
 
     protected EMode _mode;
     protected double _cutOffValue;
@@ -1585,6 +1597,8 @@ namespace RaceHorologyLib
       _cutOffValue = cutOffValue;
     }
 
+    public EMode Mode { get { return _mode; } }
+
     public override ViewProvider Clone()
     {
       return new PenaltyRaceRunResultViewProvider(_mode, _cutOffValue);
@@ -1593,7 +1607,7 @@ namespace RaceHorologyLib
 
     protected override RunResultWithPosition CreateRunResultWithPosition(RunResult r)
     {
-      return new PenaltyRunResultWithPosition(r);
+      return new PenaltyRunResultWithPosition(r, penaltyBySlowTime());
     }
     protected override RunResultWithPosition CreateRunResultWithPosition(RaceParticipant r)
     {
@@ -1606,8 +1620,13 @@ namespace RaceHorologyLib
       else
       {
         // Create empty run result
-        return new PenaltyRunResultWithPosition(r);
+        return new PenaltyRunResultWithPosition(r, penaltyBySlowTime());
       }
+    }
+
+    protected bool penaltyBySlowTime()
+    {
+      return _mode != EMode.WorstPlusSeconds;
     }
 
     protected override void OnChangeGrouping(string propertyName)
@@ -1630,13 +1649,14 @@ namespace RaceHorologyLib
         .Select(g1 => new
         {
           g1.Key,
-          BestTime = g1.Min(item => (item as PenaltyRunResultWithPosition).OrgRuntime)
+          ReferenceTime = _mode == EMode.WorstPlusSeconds
+            ? g1.Max(item => (item as PenaltyRunResultWithPosition).OrgRuntime)
+            : g1.Min(item => (item as PenaltyRunResultWithPosition).OrgRuntime)
         })
         .Select(g2 => new
         {
           g2.Key,
-          g2.BestTime,
-          CutOffTime = g2.BestTime == null ? (TimeSpan?)null : getCutOffTime((TimeSpan)g2.BestTime)
+          CutOffTime = g2.ReferenceTime == null ? (TimeSpan?)null : getCutOffTime((TimeSpan)g2.ReferenceTime)
         })
         .ToList();
 
@@ -1649,7 +1669,7 @@ namespace RaceHorologyLib
     {
       if (_mode == EMode.BestPlusPercentage)
         return new RoundedTimeSpan(TimeSpan.FromMilliseconds(referenceTime.TotalMilliseconds * (1.00 + _cutOffValue / 100.0)), 2, RoundedTimeSpan.ERoundType.Round).TimeSpan;
-      else if (_mode == EMode.BestPlusSeconds)
+      else if (_mode == EMode.BestPlusSeconds || _mode == EMode.WorstPlusSeconds)
         return new RoundedTimeSpan(TimeSpan.FromMilliseconds(referenceTime.TotalMilliseconds + (_cutOffValue * 1000)), 2, RoundedTimeSpan.ERoundType.Round).TimeSpan;
       throw new Exception("unknown mode");
     }

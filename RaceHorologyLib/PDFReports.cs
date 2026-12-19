@@ -2044,7 +2044,10 @@ namespace RaceHorologyLib
         if (itemsToPrint.Count == 0)
           return table;
 
-        addSubHeaderToTable(table, string.Format("Anwendung der Penaltyzeit im {0}. Durchgang", rr.Run));
+        var heading = rvp.Mode == PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds
+          ? "Anwendung der Sollzeit im {0}. Durchgang"
+          : "Anwendung der Penaltyzeit im {0}. Durchgang";
+        addSubHeaderToTable(table, string.Format(heading, rr.Run));
 
         int i = 0;
         foreach (var item in itemsToPrint)

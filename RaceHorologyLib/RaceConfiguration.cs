@@ -47,7 +47,8 @@ namespace RaceHorologyLib
   /// </summary>
   public class RaceConfiguration
   {
-    public enum EPenaltyMode { Off, BestPlusPercentage, BestPlusSeconds };
+    // Stored as number in the race configuration: append new values only
+    public enum EPenaltyMode { Off, BestPlusPercentage, BestPlusSeconds, WorstPlusSeconds };
     public class PointCalcParams
     {
       public double ValueF;
