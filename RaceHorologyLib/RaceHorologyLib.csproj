@@ -57,6 +57,7 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Management" />
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.DataVisualization" />
     <Reference Include="System.Windows.Forms" />
@@ -98,6 +99,7 @@
     <Compile Include="ImportTime.cs" />
     <Compile Include="JsonConversion.cs" />
     <Compile Include="LiveTimeParticipantAssigning.cs" />
+    <Compile Include="LiveRelayClient.cs" />
     <Compile Include="LiveTiming.cs" />
     <Compile Include="LiveTimingMeasurement.cs" />
     <Compile Include="MicrogateV1TimeMeasurement.cs" />
