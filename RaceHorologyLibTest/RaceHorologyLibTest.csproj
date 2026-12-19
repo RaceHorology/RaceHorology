@@ -177,6 +177,7 @@
     <Compile Include="AppDataModelCalculationsTest.cs" />
     <Compile Include="ClassesGroupsCategoriesTest.cs" />
     <Compile Include="DSVAlpin2HTTPServerTest.cs" />
+    <Compile Include="LiveRelayClientTest.cs" />
     <Compile Include="DSVAlpinDatabaseTests.cs" />
     <Compile Include="DSVCalculationTests.cs" />
     <Compile Include="DSVExportTest.cs" />
