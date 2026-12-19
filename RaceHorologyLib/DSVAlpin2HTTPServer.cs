@@ -232,28 +232,59 @@ namespace RaceHorologyLib
 
     protected void HandleAPIRequest(HttpRequestEventArgs e)
     {
-      var req = e.Request;
       var res = e.Response;
 
+      string output = LiveDataApi.GetResponse(_dataModel, e.Request.RawUrl);
+
+      res.ContentType = "application/vnd.api+json";
+      res.ContentEncoding = Encoding.UTF8;
+      res.WriteContent(Encoding.UTF8.GetBytes(output));
+    }
+  }
+
+
+  /// <summary>
+  /// Answers the REST requests "/api/v0.1/..." of the web client.
+  /// Used by the built-in web server and by the live relay client (requests forwarded by the external live server).
+  /// </summary>
+  public static class LiveDataApi
+  {
+    /// <param name="dataModel">The data model to use, may be null</param>
+    /// <param name="rawUrl">Path and query, e.g. "/api/v0.1/races//runs/0/startlist?groupby=class"</param>
+    /// <returns>The JSON document; an empty string if the requested race, run or list does not exist</returns>
+    public static string GetResponse(AppDataModel dataModel, string rawUrl)
+    {
+      return GetResponse(dataModel, rawUrl, null);
+    }
+
+    /// <param name="selection">
+    /// Race and race run for requests without them; a FixedRaceSelection also restricts all requests to its race.
+    /// Null follows the current race and race run of the data model.
+    /// </param>
+    public static string GetResponse(AppDataModel dataModel, string rawUrl, LiveRaceSelection selection)
+    {
       string apiVersion = null, listName = null;
       int raceNo = -1, runNo = -1;
-      parseUrlPath(req.RawUrl, out apiVersion, out listName, out raceNo, out runNo);
+      parseUrlPath(rawUrl, out apiVersion, out listName, out raceNo, out runNo);
 
+      int queryStart = rawUrl.IndexOf('?');
+      NameValueCollection queryString = System.Web.HttpUtility.ParseQueryString(queryStart >= 0 ? rawUrl.Substring(queryStart + 1) : string.Empty);
 
-      var r = req.QueryString;
-
+      // One link per race: other races are not accessible
+      if (selection is FixedRaceSelection)
+        raceNo = -1;
 
       Race race = null;
       if (raceNo < 0)
-        race = _dataModel?.GetCurrentRace();
+        race = selection != null ? selection.Race : dataModel?.GetCurrentRace();
       else
-        race = _dataModel?.GetRace(raceNo);
+        race = dataModel?.GetRace(raceNo);
 
       // An empty run number (".../runs//...") selects the current run; without "runs" in the URL
       // (e.g. the race result list) no run is selected
       RaceRun raceRun = null;
       if (runNo == -1)
-        raceRun = _dataModel?.GetCurrentRaceRun();
+        raceRun = selection != null ? selection.RaceRun : dataModel?.GetCurrentRaceRun();
       else if (runNo >= 0)
         raceRun = race?.GetRun(runNo);
 
@@ -261,26 +292,26 @@ namespace RaceHorologyLib
       if (listName == "startlist")
       {
         if (raceRun != null)
-          output = getStartList(raceRun, getGrouping(req.QueryString));
+          output = getStartList(raceRun, getGrouping(queryString));
       }
       else if (listName == "nextstarters")
       {
         if (raceRun != null)
-          output = getRemainingStartersList(raceRun, getGrouping(req.QueryString), getLimit(req.QueryString));
+          output = getRemainingStartersList(raceRun, getGrouping(queryString), getLimit(queryString));
       }
       else if (listName == "resultlist")
       {
         if (raceRun != null)
-          output = getResultList(raceRun, getGrouping(req.QueryString));
+          output = getResultList(raceRun, getGrouping(queryString));
         else if (race != null)
-          output = getResultList(race, getGrouping(req.QueryString));
+          output = getResultList(race, getGrouping(queryString));
       }
       else if (listName == "metadata")
       {
         if (race != null)
         {
-          var classes = _dataModel.GetParticipantClasses().ToArray();
-          var groups = _dataModel.GetParticipantGroups().ToArray();
+          var classes = dataModel.GetParticipantClasses().ToArray();
+          var groups = dataModel.GetParticipantGroups().ToArray();
           var sex = new string[] { "M", "W" };
           var grouping = new string[] { "Class", "Group", "Sex" };
           var runs = race.GetMaxRun();
@@ -289,14 +320,11 @@ namespace RaceHorologyLib
         }
       }
 
-
-      res.ContentType = "application/vnd.api+json";
-      res.ContentEncoding = Encoding.UTF8;
-      res.WriteContent(Encoding.UTF8.GetBytes(output));
+      return output;
     }
 
 
-    void parseUrlPath(string url, out string apiVersion, out string listName, out int raceNo, out int runNo)
+    static void parseUrlPath(string url, out string apiVersion, out string listName, out int raceNo, out int runNo)
     {
       var urlParts = url.Split('?');
 
@@ -332,7 +360,7 @@ namespace RaceHorologyLib
       }
     }
 
-    string getGrouping(NameValueCollection queryString)
+    static string getGrouping(NameValueCollection queryString)
     {
       string grouping;
       string groupby = queryString.Get("groupby");
@@ -359,7 +387,7 @@ namespace RaceHorologyLib
       return grouping;
     }
 
-    string getSorting(NameValueCollection queryString)
+    static string getSorting(NameValueCollection queryString)
     {
       string sorting;
       string sortby = queryString.Get("sortby");
@@ -384,7 +412,7 @@ namespace RaceHorologyLib
     }
 
 
-    int getLimit(NameValueCollection queryString)
+    static int getLimit(NameValueCollection queryString)
     {
       try
       {
@@ -397,7 +425,7 @@ namespace RaceHorologyLib
     }
 
 
-    string getStartList(RaceRun raceRun, string grouping)
+    static string getStartList(RaceRun raceRun, string grouping)
     {
       string output = "";
 
@@ -417,7 +445,7 @@ namespace RaceHorologyLib
     }
 
 
-    string getRemainingStartersList(RaceRun raceRun, string grouping, int limit)
+    static string getRemainingStartersList(RaceRun raceRun, string grouping, int limit)
     {
       string output = "";
 
@@ -448,7 +476,7 @@ namespace RaceHorologyLib
     }
 
 
-    string getResultList(RaceRun raceRun, string grouping)
+    static string getResultList(RaceRun raceRun, string grouping)
     {
       string output = "";
 
@@ -468,7 +496,7 @@ namespace RaceHorologyLib
     }
 
 
-    string getResultList(Race race, string grouping)
+    static string getResultList(Race race, string grouping)
     {
         string output = "";
 
@@ -556,19 +584,182 @@ namespace RaceHorologyLib
   }
 
 
+  /// <summary>
+  /// The race and race run the live data providers and LiveDataApi use if the request does not specify them
+  /// </summary>
+  public abstract class LiveRaceSelection : IDisposable
+  {
+    public abstract Race Race { get; }
+    public abstract RaceRun RaceRun { get; }
+
+    /// <summary>
+    /// Race or race run changed
+    /// </summary>
+    public event EventHandler Changed;
+
+    protected void OnChanged()
+    {
+      Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public abstract void Dispose();
+  }
+
+
+  /// <summary>
+  /// Follows the current race and race run of the data model (built-in web server)
+  /// </summary>
+  public class CurrentRaceSelection : LiveRaceSelection
+  {
+    readonly AppDataModel _dm;
+
+    public CurrentRaceSelection(AppDataModel dm)
+    {
+      _dm = dm;
+      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+    }
+
+    public override Race Race { get { return _dm.GetCurrentRace(); } }
+    public override RaceRun RaceRun { get { return _dm.GetCurrentRaceRun(); } }
+
+    void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    {
+      OnChanged();
+    }
+
+    public override void Dispose()
+    {
+      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+    }
+  }
+
+
+  /// <summary>
+  /// Always one race (external live server, one link per race). The race run is the current race run while the race
+  /// is the current race, otherwise the race run that was current last (initially the first one).
+  /// </summary>
+  public class FixedRaceSelection : LiveRaceSelection
+  {
+    readonly AppDataModel _dm;
+    readonly Race _race;
+    RaceRun _raceRun;
+
+    public FixedRaceSelection(AppDataModel dm, Race race)
+    {
+      _dm = dm;
+      _race = race;
+      _raceRun = race.GetRuns().FirstOrDefault();
+      updateRaceRun();
+      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+    }
+
+    public override Race Race { get { return _race; } }
+    public override RaceRun RaceRun { get { return _raceRun; } }
+
+    void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    {
+      if (updateRaceRun())
+        OnChanged();
+    }
+
+    bool updateRaceRun()
+    {
+      RaceRun current = _dm.GetCurrentRaceRun();
+      if (current == null || current == _raceRun || current.GetRace() != _race)
+        return false;
+
+      _raceRun = current;
+      return true;
+    }
+
+    public override void Dispose()
+    {
+      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+    }
+  }
+
+
+  /// <summary>
+  /// The live data providers the web client expects; forwards their messages via NewDataToSend
+  /// </summary>
+  public class LiveDataProviderSet : IDisposable
+  {
+    List<LiveDataProvider> _liveProvider = new List<LiveDataProvider>();
+    readonly LiveRaceSelection _selection;
+
+    public event LiveDataProvider.NewDataToSendHandler NewDataToSend;
+
+    /// <summary>
+    /// Follows the current race and race run
+    /// </summary>
+    public LiveDataProviderSet(AppDataModel dm)
+      : this(new CurrentRaceSelection(dm))
+    { }
+
+    /// <summary>
+    /// Always the given race, see FixedRaceSelection
+    /// </summary>
+    public LiveDataProviderSet(AppDataModel dm, Race race)
+      : this(new FixedRaceSelection(dm, race))
+    { }
+
+    /// <param name="selection">Disposed together with this set</param>
+    LiveDataProviderSet(LiveRaceSelection selection)
+    {
+      _selection = selection;
+
+      //Add(new StartListDataProvider(selection));
+      Add(new RaceDataProvider(selection));
+      Add(new RemainingStartListDataProvider(selection, 3));
+      Add(new OnTrackDataProvider(selection));
+      Add(new OnTrackEventsProvider(selection));
+      //Add(new RaceRunDataProvider(selection));
+      Add(new RaceResultDataProvider(selection));
+    }
+
+    public LiveRaceSelection Selection { get { return _selection; } }
+
+    /// <summary>
+    /// Sends the current state of all lists
+    /// </summary>
+    public void SendInitial()
+    {
+      foreach (var p in _liveProvider.ToArray())
+        p.SendInitial();
+    }
+
+    public void Dispose()
+    {
+      while (_liveProvider.Count() > 0)
+      {
+        var provider = _liveProvider[_liveProvider.Count() - 1];
+        provider.NewDataToSend -= OnSendNewData;
+        _liveProvider.Remove(provider);
+        provider.Dispose();
+      }
+      _selection.Dispose();
+    }
+
+    void Add(LiveDataProvider provider)
+    {
+      _liveProvider.Add(provider);
+      provider.NewDataToSend += OnSendNewData;
+    }
+
+    void OnSendNewData(object source, LiveDataProvider.NewDataEventArgs eventData)
+    {
+      NewDataToSend?.Invoke(source, eventData);
+    }
+  }
+
+
   public class LiveDataBehavior : DSVAlpinBaseBehavior
   {
-    List<LiveDataProvider> _liveProvider;
-
-    public LiveDataBehavior()
-    {
-      _liveProvider = new List<LiveDataProvider>();
-    }
+    LiveDataProviderSet _providers;
 
     protected override void TearDown()
     {
-      while (_liveProvider.Count() > 0)
-        Remove(_liveProvider[_liveProvider.Count() - 1]);
+      DisposeProviders();
 
       // Otherwise closed connections keep on getting their providers re-created whenever a database is opened
       base.TearDown();
@@ -577,41 +768,28 @@ namespace RaceHorologyLib
 
     protected override void OnDataModelChanged(AppDataModel dm)
     {
-
-      if (_liveProvider != null)
-        while (_liveProvider.Count() > 0)
-          Remove(_liveProvider[_liveProvider.Count() - 1]);
+      DisposeProviders();
 
       if (dm != null)
       {
-        //Add(new StartListDataProvider(dm));
-        Add(new RaceDataProvider(dm));
-        Add(new RemainingStartListDataProvider(dm, 3));
-        Add(new OnTrackDataProvider(dm));
-        Add(new OnTrackEventsProvider(dm));
-        //Add(new RaceRunDataProvider(dm));
-        Add(new RaceResultDataProvider(dm));
+        _providers = new LiveDataProviderSet(dm);
+        _providers.NewDataToSend += OnSendNewData;
 
         // Clients connected before the database was opened already asked for the initial data
         if (State == WebSocketState.Open)
-          foreach (var p in _liveProvider)
-            p.SendInitial();
+          _providers.SendInitial();
       }
     }
 
 
-
-    public void Add(LiveDataProvider provider)
+    void DisposeProviders()
     {
-      _liveProvider.Add(provider);
-      provider.NewDataToSend += OnSendNewData;
-    }
-
-    public void Remove(LiveDataProvider provider)
-    {
-      provider.NewDataToSend -= OnSendNewData;
-      _liveProvider.Remove(provider);
-      provider.Dispose();
+      if (_providers != null)
+      {
+        _providers.NewDataToSend -= OnSendNewData;
+        _providers.Dispose();
+        _providers = null;
+      }
     }
 
 
@@ -628,24 +806,23 @@ namespace RaceHorologyLib
 
     protected override void OnMessage(MessageEventArgs e)
     {
-      foreach (var p in _liveProvider)
-        p.SendInitial();
+      _providers?.SendInitial();
     }
   }
 
 
   public class StartListDataProvider : LiveDataProvider
   {
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
     ViewProviderListObserver _notifier;
     System.Timers.Timer _timer;
 
-    public StartListDataProvider(AppDataModel dm)
+    public StartListDataProvider(LiveRaceSelection selection)
     {
-      _dm = dm;
+      _selection = selection;
       Application.Current.Dispatcher.Invoke(() =>
       {
-        _notifier = ViewProviderListObserver.ForStartList(_dm.GetCurrentRace().GetRun(0));
+        _notifier = ViewProviderListObserver.ForStartList(_selection.Race.GetRun(0));
         _notifier.CollectionChanged += StartListChanged;
         _notifier.ItemChanged += StartListItemChanged;
       });
@@ -694,7 +871,7 @@ namespace RaceHorologyLib
       string output=null;
       Application.Current.Dispatcher.Invoke(() =>
       {
-        output = JsonConversion.ConvertStartList(_dm.GetCurrentRace().GetRun(0).GetStartList());
+        output = JsonConversion.ConvertStartList(_selection.Race.GetRun(0).GetStartList());
       });
 
       OnNewDataToSend(this, new NewDataEventArgs { Data = output });
@@ -706,35 +883,35 @@ namespace RaceHorologyLib
   public class RemainingStartListDataProvider : LiveDataProvider
   {
     int _limit;
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
     RaceRun _currentRace;
     RemainingStartListViewProvider _rslVP;
     ItemsChangedNotifier _notifier;
     System.Timers.Timer _timer;
 
 
-    public RemainingStartListDataProvider(AppDataModel dm, int limit)
+    public RemainingStartListDataProvider(LiveRaceSelection selection, int limit)
     {
       _limit = limit;
-      _dm = dm;
-      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+      _selection = selection;
+      _selection.Changed += OnSelectionChanged;
 
       ListenToCurrentRaceRun();
     }
 
-    private void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    private void OnSelectionChanged(object sender, EventArgs args)
     {
       ListenToCurrentRaceRun();
     }
 
     private void ListenToCurrentRaceRun()
     {
-      if (_currentRace != _dm.GetCurrentRaceRun())
+      if (_currentRace != _selection.RaceRun)
       {
         if (_currentRace != null)
           _currentRace.PropertyChanged -= OnRaceRunPropertyChanged;
 
-        _currentRace = _dm.GetCurrentRaceRun();
+        _currentRace = _selection.RaceRun;
         if (_currentRace != null)
           _currentRace.PropertyChanged += OnRaceRunPropertyChanged;
 
@@ -783,7 +960,7 @@ namespace RaceHorologyLib
 
     public override void Dispose()
     {
-      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+      _selection.Changed -= OnSelectionChanged;
       if (_currentRace != null)
         _currentRace.PropertyChanged -= OnRaceRunPropertyChanged;
 
@@ -856,22 +1033,22 @@ namespace RaceHorologyLib
 
   public class RaceRunDataProvider : LiveDataProvider
   {
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
     RaceRun _currentRace;
     ViewProviderListObserver _notifier;
     System.Timers.Timer _timer;
 
-    public RaceRunDataProvider(AppDataModel dm)
+    public RaceRunDataProvider(LiveRaceSelection selection)
     {
-      _dm = dm;
-      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+      _selection = selection;
+      _selection.Changed += OnSelectionChanged;
 
       ListenToCurrentRaceRun();
     }
 
     public override void Dispose()
     {
-      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+      _selection.Changed -= OnSelectionChanged;
 
       _notifier.CollectionChanged -= ResultListChanged;
       _notifier.ItemChanged -= ResultListItemChanged;
@@ -880,14 +1057,14 @@ namespace RaceHorologyLib
       _timer = null;
     }
 
-    private void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    private void OnSelectionChanged(object sender, EventArgs args)
     {
       ListenToCurrentRaceRun();
     }
 
     private void ListenToCurrentRaceRun()
     {
-      if (_currentRace != _dm.GetCurrentRaceRun())
+      if (_currentRace != _selection.RaceRun)
       {
 
         if (_notifier != null)
@@ -900,12 +1077,12 @@ namespace RaceHorologyLib
 
         Application.Current.Dispatcher.Invoke(() =>
         {
-          _notifier = ViewProviderListObserver.ForResults(_dm.GetCurrentRaceRun());
+          _notifier = ViewProviderListObserver.ForResults(_selection.RaceRun);
           _notifier.CollectionChanged += ResultListChanged;
           _notifier.ItemChanged += ResultListItemChanged;
         });
 
-        _currentRace = _dm.GetCurrentRaceRun();
+        _currentRace = _selection.RaceRun;
 
         SendResultList();
       }
@@ -948,7 +1125,7 @@ namespace RaceHorologyLib
       string output = null;
       Application.Current.Dispatcher.Invoke(() =>
       {
-        output = JsonConversion.ConvertRunResults(_dm.GetCurrentRaceRun().GetResultView());
+        output = JsonConversion.ConvertRunResults(_selection.RaceRun.GetResultView());
       });
 
       OnNewDataToSend(this, new NewDataEventArgs { Data = output });
@@ -958,21 +1135,21 @@ namespace RaceHorologyLib
 
   public class OnTrackDataProvider : LiveDataProvider
   {
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
     RaceRun _currentRace;
     ItemsChangedNotifier _notifier;
 
-    public OnTrackDataProvider(AppDataModel dm)
+    public OnTrackDataProvider(LiveRaceSelection selection)
     {
-      _dm = dm;
-      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+      _selection = selection;
+      _selection.Changed += OnSelectionChanged;
 
       ListenToCurrentRaceRun();
     }
 
     public override void Dispose()
     {
-      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+      _selection.Changed -= OnSelectionChanged;
 
       if (_notifier != null)
       {
@@ -982,14 +1159,14 @@ namespace RaceHorologyLib
       }
     }
 
-    private void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    private void OnSelectionChanged(object sender, EventArgs args)
     {
       ListenToCurrentRaceRun();
     }
 
     private void ListenToCurrentRaceRun()
     {
-      if (_currentRace != _dm.GetCurrentRaceRun())
+      if (_currentRace != _selection.RaceRun)
       {
 
         if (_notifier != null)
@@ -999,7 +1176,7 @@ namespace RaceHorologyLib
           _notifier = null;
         }
 
-        _currentRace = _dm.GetCurrentRaceRun();
+        _currentRace = _selection.RaceRun;
 
         // No current race run, e.g. a database without any race
         if (_currentRace != null)
@@ -1038,7 +1215,7 @@ namespace RaceHorologyLib
       string output = null;
       Application.Current.Dispatcher.Invoke(() =>
       {
-        output = JsonConversion.ConvertOnTrack((System.Collections.IEnumerable)_dm.GetCurrentRaceRun()?.GetOnTrackList() ?? new object[0]);
+        output = JsonConversion.ConvertOnTrack((System.Collections.IEnumerable)_selection.RaceRun?.GetOnTrackList() ?? new object[0]);
       });
 
       OnNewDataToSend(this, new NewDataEventArgs { Data = output });
@@ -1051,38 +1228,38 @@ namespace RaceHorologyLib
 
   public class OnTrackEventsProvider : LiveDataProvider
   {
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
     RaceRun _currentRace;
 
-    public OnTrackEventsProvider(AppDataModel dm)
+    public OnTrackEventsProvider(LiveRaceSelection selection)
     {
-      _dm = dm;
-      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+      _selection = selection;
+      _selection.Changed += OnSelectionChanged;
 
       ListenToCurrentRaceRun();
     }
 
     public override void Dispose()
     {
-      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+      _selection.Changed -= OnSelectionChanged;
       if (_currentRace != null)
         _currentRace.OnTrackChanged -= OnSomethingChanged;
     }
 
-    private void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    private void OnSelectionChanged(object sender, EventArgs args)
     {
       ListenToCurrentRaceRun();
     }
 
     private void ListenToCurrentRaceRun()
     {
-      if (_currentRace != _dm.GetCurrentRaceRun())
+      if (_currentRace != _selection.RaceRun)
       {
 
         if (_currentRace != null)
           _currentRace.OnTrackChanged -= OnSomethingChanged;
 
-        _currentRace = _dm.GetCurrentRaceRun();
+        _currentRace = _selection.RaceRun;
 
         if (_currentRace != null)
           _currentRace.OnTrackChanged += OnSomethingChanged;
@@ -1123,38 +1300,38 @@ namespace RaceHorologyLib
 
   public class RaceResultDataProvider : LiveDataProvider
   {
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
     Race _currentRace;
     ViewProviderListObserver _notifier;
     System.Timers.Timer _timer;
 
-    public RaceResultDataProvider(AppDataModel dm)
+    public RaceResultDataProvider(LiveRaceSelection selection)
     {
-      _dm = dm;
-      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+      _selection = selection;
+      _selection.Changed += OnSelectionChanged;
 
       ListenToCurrentRace();
     }
 
     public override void Dispose()
     {
-      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+      _selection.Changed -= OnSelectionChanged;
       stopObserving();
       _timer = null;
     }
 
-    private void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    private void OnSelectionChanged(object sender, EventArgs args)
     {
       ListenToCurrentRace();
     }
 
     private void ListenToCurrentRace()
     {
-      if (_currentRace != _dm.GetCurrentRace())
+      if (_currentRace != _selection.Race)
       {
         stopObserving();
 
-        _currentRace = _dm.GetCurrentRace();
+        _currentRace = _selection.Race;
 
         // No current race, e.g. a database without any race
         if (_currentRace != null)
@@ -1216,7 +1393,7 @@ namespace RaceHorologyLib
       string output = null;
       Application.Current.Dispatcher.Invoke(() =>
       {
-        Race race = _dm.GetCurrentRace();
+        Race race = _selection.Race;
         if (race != null)
           output = JsonConversion.ConvertRaceResults(race.GetResultViewProvider().GetView(), (uint)race.GetMaxRun());
       });
@@ -1229,18 +1406,18 @@ namespace RaceHorologyLib
 
   public class RaceDataProvider : LiveDataProvider
   {
-    AppDataModel _dm;
+    LiveRaceSelection _selection;
 
-    public RaceDataProvider(AppDataModel dm)
+    public RaceDataProvider(LiveRaceSelection selection)
     {
-      _dm = dm;
+      _selection = selection;
 
-      _dm.CurrentRaceChanged += OnCurrentRaceChanged;
+      _selection.Changed += OnSelectionChanged;
     }
 
     public override void Dispose()
     {
-      _dm.CurrentRaceChanged -= OnCurrentRaceChanged;
+      _selection.Changed -= OnSelectionChanged;
     }
 
     public override void SendInitial()
@@ -1248,15 +1425,15 @@ namespace RaceHorologyLib
       SendCurrentRaceData();
     }
 
-    private void OnCurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    private void OnSelectionChanged(object sender, EventArgs args)
     {
       SendCurrentRaceData();
     }
 
     void SendCurrentRaceData()
     {
-      Race r = _dm.GetCurrentRace();
-      RaceRun rr = _dm.GetCurrentRaceRun();
+      Race r = _selection.Race;
+      RaceRun rr = _selection.RaceRun;
 
       Dictionary<string, string> data = new Dictionary<string, string>();
       data["type"] = r?.RaceType.ToString();
