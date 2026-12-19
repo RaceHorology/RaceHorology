@@ -1,0 +1,45 @@
+@page "{slug}"
+@model RaceHorologyLiveServer.Pages.Admin.EventModel
+@{
+  ViewData["Title"] = Model.Event.Name;
+}
+<p><a asp-page="/Admin/Index">← Alle Veranstaltungen</a></p>
+<h1>@Model.Event.Name</h1>
+
+@if (Model.AddressIsLocal)
+{
+  <p class="notice">
+    Die Adresse <code>@Model.ViewerUrl</code> ist nur auf diesem Server erreichbar, Race Horology und die Zuschauer
+    können sich damit nicht verbinden. Die Umgebungsvariable <code>RHLive__PublicUrl</code> auf die Adresse setzen, unter
+    der der Server erreichbar ist (z. B. <code>https://live.example.org</code> oder <code>http://192.168.1.10:5000</code>),
+    oder die Admin-Oberfläche über diese Adresse aufrufen – und danach einen neuen Schlüssel erzeugen.
+  </p>
+}
+
+@if (Model.ConnectionKey != null)
+{
+  <div class="notice">
+    <p><strong>Verbindungsschlüssel</strong> – wird nur jetzt angezeigt. In Race Horology im Reiter „Live Timing“ des Rennens unter „Externer Live-Server“ einfügen.</p>
+    <textarea id="key" class="key" rows="3" readonly>@Model.ConnectionKey</textarea>
+    <p><button type="button" onclick="navigator.clipboard.writeText(document.getElementById('key').value)">Kopieren</button></p>
+  </div>
+}
+
+<table>
+  <tr><th>Zuschauer-Link</th><td><a href="@Model.ViewerUrl" target="_blank" rel="noopener">@Model.ViewerUrl</a></td></tr>
+  <tr><th>Zeitnahme</th><td>@(Model.Online ? "verbunden" : "nicht verbunden")</td></tr>
+  <tr><th>Zuschauer</th><td>@Model.Viewers</td></tr>
+  <tr><th>Letzte Daten</th><td>@(Model.LastDataAt?.ToLocalTime().ToString("g") ?? "–")</td></tr>
+  <tr><th>Angelegt</th><td>@Model.Event.CreatedAt.ToLocalTime().ToString("g")</td></tr>
+</table>
+
+<div class="qr">@Html.Raw(Model.QrCodeSvg)</div>
+<p><a asp-page-handler="QrPng" asp-route-slug="@Model.Event.Slug">QR-Code als PNG herunterladen</a></p>
+
+<h2>Verwaltung</h2>
+<form class="inline" method="post" asp-page-handler="RegenerateKey" onsubmit="return confirm('Neuen Schlüssel erzeugen? Der bisherige Schlüssel wird ungültig und Race Horology wird getrennt.')">
+  <button type="submit">Neuen Schlüssel erzeugen</button>
+</form>
+<form class="inline" method="post" asp-page-handler="Delete" onsubmit="return confirm('Veranstaltung wirklich löschen?')">
+  <button type="submit" class="danger">Löschen</button>
+</form>

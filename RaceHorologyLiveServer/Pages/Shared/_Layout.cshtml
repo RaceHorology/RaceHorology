@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>@ViewData["Title"] – Race Horology Live</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #e6eee5; color: #222; }
+    header { background: #2f5d2a; color: #fff; padding: .6rem 1rem; display: flex; justify-content: space-between; align-items: center; }
+    header a { color: #fff; text-decoration: none; font-weight: 600; }
+    main { max-width: 60rem; margin: 1rem auto; background: #fff; padding: 1rem 1.5rem; border-radius: .4rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #ddd; }
+    input[type=text], input[type=password] { padding: .35rem; min-width: 16rem; }
+    button { padding: .35rem .8rem; cursor: pointer; }
+    button.danger { background: #b02a37; color: #fff; border: 1px solid #8a1f2a; }
+    .online { color: #1e7b34; font-weight: 600; }
+    .offline { color: #777; }
+    .error { color: #b02a37; }
+    .key { width: 100%; font-family: monospace; padding: .5rem; box-sizing: border-box; }
+    .notice { background: #fff3cd; border: 1px solid #ffe08a; padding: .6rem; border-radius: .3rem; }
+    .qr svg { width: 12rem; height: 12rem; }
+    form.inline { display: inline; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/admin">Race Horology Live</a>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+      <form class="inline" method="post" asp-page="/Admin/Logout"><button type="submit">Abmelden</button></form>
+    }
+  </header>
+  <main>
+    @RenderBody()
+  </main>
+</body>
+</html>

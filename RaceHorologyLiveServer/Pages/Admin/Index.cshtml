@@ -1,0 +1,57 @@
+@page
+@model RaceHorologyLiveServer.Pages.Admin.IndexModel
+@{
+  ViewData["Title"] = "Veranstaltungen";
+}
+<h1>Veranstaltungen</h1>
+
+@if (Model.Events.Count == 0)
+{
+  <p>Noch keine Veranstaltung angelegt.</p>
+}
+else
+{
+  <table>
+    <thead>
+      <tr><th>Kurzbezeichnung</th><th>Name</th><th>Zeitnahme</th><th>Zuschauer</th><th>Letzte Daten</th></tr>
+    </thead>
+    <tbody>
+      @foreach (var row in Model.Events)
+      {
+        <tr>
+          <td><a asp-page="/Admin/Event" asp-route-slug="@row.Event.Slug">@row.Event.Slug</a></td>
+          <td>@row.Event.Name</td>
+          <td>
+            @if (row.Online)
+            {
+              <span class="online">verbunden</span>
+            }
+            else
+            {
+              <span class="offline">nicht verbunden</span>
+            }
+          </td>
+          <td>@row.Viewers</td>
+          <td>@(row.LastDataAt?.ToLocalTime().ToString("g") ?? "–")</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+}
+
+<h2>Neue Veranstaltung</h2>
+<form method="post">
+  <p>
+    <label for="slug">Kurzbezeichnung (Teil des Links, z. B. <code>km2027</code>)</label><br />
+    <input id="slug" type="text" name="Slug" value="@Model.Slug" required pattern="[a-z0-9][a-z0-9\-]{0,38}[a-z0-9]?" maxlength="40" />
+  </p>
+  <p>
+    <label for="name">Name</label><br />
+    <input id="name" type="text" name="Name" value="@Model.Name" required maxlength="200" />
+  </p>
+  @if (Model.Error != null)
+  {
+    <p class="error">@Model.Error</p>
+  }
+  <button type="submit">Anlegen</button>
+</form>

@@ -1,0 +1,37 @@
+# Race Horology Live: relay and Caddy (HTTPS with Let's Encrypt)
+# Create a file ".env" next to this file with:
+#   RHLIVE_DOMAIN=live.example.org      (its DNS entry must point to this host, ports 80 and 443 must be reachable)
+#   RHLIVE_ADMIN_PASSWORD=...           (password for https://<domain>/admin)
+# and start with: docker compose up -d
+
+services:
+  relay:
+    image: ghcr.io/racehorology/racehorology-liveserver:latest
+    restart: unless-stopped
+    environment:
+      RHLive__AdminPassword: ${RHLIVE_ADMIN_PASSWORD:?RHLIVE_ADMIN_PASSWORD in .env setzen}
+      RHLive__PublicUrl: https://${RHLIVE_DOMAIN:?RHLIVE_DOMAIN in .env setzen}
+    volumes:
+      - relay-data:/data
+    # Only reachable through Caddy (the relay trusts the X-Forwarded-* headers)
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      RHLIVE_DOMAIN: ${RHLIVE_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - relay
+
+volumes:
+  relay-data:
+  caddy-data:
+  caddy-config:

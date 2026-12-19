@@ -1,0 +1,8 @@
+*
+!RaceHorologyWeb/
+!RaceHorologyLiveServer/
+RaceHorologyWeb/node_modules
+RaceHorologyWeb/dist
+RaceHorologyLiveServer/bin
+RaceHorologyLiveServer/obj
+RaceHorologyLiveServer/data
