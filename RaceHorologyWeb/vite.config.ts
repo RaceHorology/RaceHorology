@@ -7,8 +7,8 @@ const rhServer = process.env.RH_SERVER ?? 'http://localhost:8081'
 
 export default defineConfig({
   plugins: [react()],
-  // Served by RaceHorology from <AppDir>\webroot\
-  base: '/',
+  // Relative, so that the client works at "/" (RaceHorology) and at "/<event>/" (RaceHorologyLiveServer)
+  base: './',
   build: {
     // The MSBuild target in RaceHorology.csproj passes the output folder via RH_WEB_OUTDIR
     outDir: process.env.RH_WEB_OUTDIR ?? 'dist',

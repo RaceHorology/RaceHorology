@@ -8,7 +8,10 @@ const statusDisplay = {
 } as const
 
 export default function ConnectionStatus({ liveData }: { liveData: LiveData }) {
-  const s = statusDisplay[liveData.status]
+  const s =
+    liveData.status === 'connected' && liveData.upstreamConnected === false
+      ? { text: 'Zeitnahme nicht verbunden', bg: 'warning' }
+      : statusDisplay[liveData.status]
   return (
     <div className="text-end small">
       <Badge bg={s.bg}>{s.text}</Badge>

@@ -117,10 +117,17 @@ export interface ParticipantEventMessage {
   }
 }
 
+export interface UpstreamMessage {
+  type: 'upstream'
+  // Sent by the external live server only: whether RaceHorology (the timing PC) is connected
+  connected: boolean
+}
+
 export type LiveDataMessage =
   | OnStartMessage
   | OnTrackMessage
   | CurrentRaceRunMessage
   | ParticipantEventMessage
+  | UpstreamMessage
   | RaceResultList
   | RunResultList
