@@ -589,6 +589,8 @@ namespace RaceHorology
         ConnectUiToRaceRun(_currentRaceRun);
 
         ConfigureTimingHelper();
+
+        UpdateManualTimingFields();
       }
     }
 
@@ -863,13 +865,22 @@ namespace RaceHorology
 
     private void TxtStartNumber_TextChanged(object sender, TextChangedEventArgs e)
     {
+      UpdateManualTimingFields();
+    }
+
+
+    /// <summary>
+    /// Shows the times of the participant entered in the manual mode for the current race run
+    /// </summary>
+    private void UpdateManualTimingFields()
+    {
       uint startNumber = 0U;
       try { startNumber = uint.Parse(txtStartNumber.Text); } catch (Exception) { }
       RaceParticipant participant = _thisRace.GetParticipant(startNumber);
       if (participant != null)
       {
         txtParticipant.Text = participant.Fullname;
-        RunResult rr = _currentRaceRun.GetResultList().FirstOrDefault(r => r.Participant == participant);
+        RunResult rr = _currentRaceRun?.GetResultList().FirstOrDefault(r => r.Participant == participant);
         if (rr != null)
         {
           txtStart.Text = rr.GetStartTime()?.ToString(@"hh\:mm\:ss\,ffff");
@@ -905,7 +916,7 @@ namespace RaceHorology
 
       TimeSpan time = DateTime.Now - DateTime.Today;
 
-      if (participant != null)
+      if (participant != null && _currentRaceRun != null)
       {
         if (command == "start")
           _currentRaceRun.SetStartTime(participant, time);
@@ -915,6 +926,8 @@ namespace RaceHorology
           _currentRaceRun.SetStartTime(participant, null);
         if (command == "clear_stop")
           _currentRaceRun.SetFinishTime(participant, null);
+
+        UpdateManualTimingFields();
       }
     }
 
@@ -1038,9 +1051,9 @@ namespace RaceHorology
       }
 
       if (nextParticipant != null)
-      {
         txtStartNumber.Text = nextParticipant.StartNumber.ToString();
-      }
+      else
+        UpdateManualTimingFields(); // Start number stays the same, show the stored times
 
       txtStartNumber.Focus();
     }
