@@ -33,32 +33,43 @@ namespace RaceHorology
   {
     static public BitmapImage GetUrlQR(DSVAlpin2HTTPServer alpinServer)
     {
-      if (alpinServer != null)
+      return alpinServer != null ? GetUrlQR(alpinServer.GetUrl()) : null;
+    }
+
+    static public BitmapImage GetUrlQR(string url)
+    {
+      if (!string.IsNullOrEmpty(url))
       {
-        string url = alpinServer.GetUrl();
+        QRCodeGenerator qrGenerator = new QRCodeGenerator();
+        QRCodeData qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
+        QRCode qrCode = new QRCode(qrCodeData);
+        System.Drawing.Bitmap bitmap = qrCode.GetGraphic(10);
 
-        if (!string.IsNullOrEmpty(url))
+        BitmapImage bitmapimage = new BitmapImage();
+        using (System.IO.MemoryStream memory = new System.IO.MemoryStream())
         {
-          QRCodeGenerator qrGenerator = new QRCodeGenerator();
-          QRCodeData qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
-          QRCode qrCode = new QRCode(qrCodeData);
-          System.Drawing.Bitmap bitmap = qrCode.GetGraphic(10);
-
-          BitmapImage bitmapimage = new BitmapImage();
-          using (System.IO.MemoryStream memory = new System.IO.MemoryStream())
-          {
-            bitmap.Save(memory, System.Drawing.Imaging.ImageFormat.Bmp);
-            memory.Position = 0;
-            bitmapimage.BeginInit();
-            bitmapimage.StreamSource = memory;
-            bitmapimage.CacheOption = BitmapCacheOption.OnLoad;
-            bitmapimage.EndInit();
-          }
-
-          return bitmapimage;
+          bitmap.Save(memory, System.Drawing.Imaging.ImageFormat.Bmp);
+          memory.Position = 0;
+          bitmapimage.BeginInit();
+          bitmapimage.StreamSource = memory;
+          bitmapimage.CacheOption = BitmapCacheOption.OnLoad;
+          bitmapimage.EndInit();
         }
+
+        return bitmapimage;
       }
       return null;
+    }
+
+    /// <summary>
+    /// Saves the QR code of the URL as PNG, e.g. for printing it on notices
+    /// </summary>
+    static public void SaveUrlQRAsPng(string url, string path)
+    {
+      QRCodeGenerator qrGenerator = new QRCodeGenerator();
+      QRCodeData qrCodeData = qrGenerator.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
+      using (System.Drawing.Bitmap bitmap = new QRCode(qrCodeData).GetGraphic(20))
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
   }
 }
