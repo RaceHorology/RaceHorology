@@ -45,6 +45,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WebSocketSharp;
 
 namespace RaceHorology
@@ -785,8 +786,14 @@ namespace RaceHorology
 
       if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
       {
-        txtStartNumber.Focus();
-        txtStartNumber.SelectAll();
+        ShowManualMode(true);
+        // A just expanded panel is not yet laid out and cannot take the focus before
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+          txtStartNumber.Focus();
+          txtStartNumber.SelectAll();
+        }));
+        e.Handled = true;
       }
       else if (e.Key == Key.F2)
         BtnManualTimeStore_Click(null, null);
@@ -914,16 +921,13 @@ namespace RaceHorology
 
     private void btnManualModeShow_Click(object sender, RoutedEventArgs e)
     {
-      if (gridManualMode.Visibility == Visibility.Visible)
-      {
-        gridManualMode.Visibility = Visibility.Collapsed;
-        btnManualModeShow.Content = "Anzeigen";
-      }
-      else
-      {
-        gridManualMode.Visibility = Visibility.Visible;
-        btnManualModeShow.Content = "Verstecken";
-      }
+      ShowManualMode(gridManualMode.Visibility != Visibility.Visible);
+    }
+
+    private void ShowManualMode(bool show)
+    {
+      gridManualMode.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+      btnManualModeShow.Content = show ? "Verstecken" : "Anzeigen";
     }
 
 
