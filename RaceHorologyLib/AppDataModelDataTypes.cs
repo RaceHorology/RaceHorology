@@ -1045,15 +1045,37 @@ namespace RaceHorologyLib
 
     virtual public void SetRunTime(TimeSpan? t, bool resetResultCode = true)
     {
+      var oldResultCode = _resultCode;
+      var oldDisqualText = _disqualText;
+
       _runTime = t;
 
       if (resetResultCode)
-        _resultCode = EResultCode.Normal;
+        resetResultCodeToNormal();
 
       if (_resultCode == EResultCode.NotSet)
         _resultCode = EResultCode.Normal;
 
       NotifyPropertyChanged(propertyName: nameof(Runtime));
+      notifyResultCodeChanged(oldResultCode, oldDisqualText);
+    }
+
+
+    /// <summary>
+    /// A time has been entered, so a previously set NaS, NiZ, DIS, ... including its disqualify text is not valid anymore.
+    /// </summary>
+    private void resetResultCodeToNormal()
+    {
+      _resultCode = EResultCode.Normal;
+      _disqualText = null;
+    }
+
+    private void notifyResultCodeChanged(EResultCode oldResultCode, string oldDisqualText)
+    {
+      if (oldResultCode != _resultCode)
+        NotifyPropertyChanged(propertyName: nameof(ResultCode));
+      if (oldDisqualText != _disqualText)
+        NotifyPropertyChanged(propertyName: nameof(DisqualText));
     }
 
 
@@ -1074,16 +1096,20 @@ namespace RaceHorologyLib
 
     virtual public void SetStartTime(TimeSpan? startTime, bool resetResultCode = true)
     {
+      var oldResultCode = _resultCode;
+      var oldDisqualText = _disqualText;
+      bool finishTimeReset = false;
+
       _startTime = startTime;
 
       if (resetResultCode)
       {
-        ResultCode = EResultCode.Normal;
+        resetResultCodeToNormal();
         // Reset FinishTime as well if start time is newer than finishtime
         if (_startTime > _finishTime)
         {
           _finishTime = null;
-          NotifyPropertyChanged(propertyName: nameof(FinishTime));
+          finishTimeReset = true;
         }
       }
 
@@ -1099,15 +1125,21 @@ namespace RaceHorologyLib
         _runTime = null;
 
       NotifyPropertyChanged(propertyName: nameof(StartTime));
+      if (finishTimeReset)
+        NotifyPropertyChanged(propertyName: nameof(FinishTime));
       NotifyPropertyChanged(propertyName: nameof(Runtime));
+      notifyResultCodeChanged(oldResultCode, oldDisqualText);
     }
 
     virtual public void SetFinishTime(TimeSpan? finishTime, bool resetResultCode = true)
     {
+      var oldResultCode = _resultCode;
+      var oldDisqualText = _disqualText;
+
       _finishTime = finishTime;
 
       if (resetResultCode)
-        ResultCode = EResultCode.Normal;
+        resetResultCodeToNormal();
 
       if (_resultCode == EResultCode.NotSet)
         _resultCode = EResultCode.Normal;
@@ -1122,6 +1154,7 @@ namespace RaceHorologyLib
 
       NotifyPropertyChanged(propertyName: nameof(FinishTime));
       NotifyPropertyChanged(propertyName: nameof(Runtime));
+      notifyResultCodeChanged(oldResultCode, oldDisqualText);
     }
 
     virtual public TimeSpan? GetStartTime() { return _startTime; }
