@@ -910,25 +910,61 @@ namespace RaceHorology
 
     private void TestingTime(string command)
     {
+      if (_currentRaceRun == null)
+        return;
+
       uint startNumber = 0U;
       try { startNumber = uint.Parse(txtStartNumber.Text); } catch (Exception) { }
       RaceParticipant participant = _thisRace.GetParticipant(startNumber);
 
       TimeSpan time = DateTime.Now - DateTime.Today;
 
-      if (participant != null && _currentRaceRun != null)
+      if (command == "stop")
+      {
+        // The start number already moved on to the next starter, the finish belongs to the participant on track for the longest time
+        RaceParticipant firstOnTrack = _currentRaceRun.GetOnTrackList()
+          .Where(r => r.OriginalResult.GetStartTime() != null)
+          .OrderBy(r => r.OriginalResult.GetStartTime())
+          .FirstOrDefault()?.Participant;
+        if (firstOnTrack != null)
+          _currentRaceRun.SetFinishTime(firstOnTrack, time);
+      }
+      else if (participant != null)
       {
         if (command == "start")
+        {
+          RaceParticipant nextStarter = getNextRemainingStarter(participant);
           _currentRaceRun.SetStartTime(participant, time);
-        if (command == "stop")
-          _currentRaceRun.SetFinishTime(participant, time);
+          if (nextStarter != null)
+          {
+            txtStartNumber.Text = nextStarter.StartNumber.ToString();
+            return;
+          }
+        }
         if (command == "clear_start")
           _currentRaceRun.SetStartTime(participant, null);
         if (command == "clear_stop")
           _currentRaceRun.SetFinishTime(participant, null);
-
-        UpdateManualTimingFields();
       }
+
+      UpdateManualTimingFields();
+    }
+
+
+    /// <summary>
+    /// Returns the participant following the given one in the list of remaining starters, null if there is none or the given one is not a remaining starter
+    /// </summary>
+    private RaceParticipant getNextRemainingStarter(RaceParticipant participant)
+    {
+      var remaining = _rslVP?.GetView()?.OfType<StartListEntry>().ToList();
+      if (remaining == null)
+        return null;
+
+      int idx = remaining.FindIndex(sle => sle.Participant == participant);
+      if (idx < 0 || idx + 1 >= remaining.Count)
+        return null;
+
+      return remaining[idx + 1].Participant;
     }
 
 
