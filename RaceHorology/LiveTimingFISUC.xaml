@@ -18,6 +18,7 @@
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
     <Label x:Name="lblRaceCode" Content="Racecode:" Grid.Row="0" Grid.Column="0" Margin="5"/>
@@ -32,7 +33,10 @@
     <Label x:Name="lblPort" Content="Port:" Grid.Row="3" Grid.Column="0" Margin="5"/>
     <TextBox x:Name="txtPort" Grid.Row="3" Grid.Column="1"  Margin="5"/>
 
-    <StackPanel HorizontalAlignment="Right" Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
+    <Label x:Name="lblHost" Content="Host:" Grid.Row="4" Grid.Column="0" Margin="5"/>
+    <TextBox x:Name="txtHost" Grid.Row="4" Grid.Column="1"  Margin="5" ToolTip="Leer lassen für den Standard-Server livedata.fis-ski.com"/>
+
+    <StackPanel HorizontalAlignment="Right" Grid.Row="5" Grid.Column="1" Orientation="Horizontal">
       <Button x:Name="btnSave" Content="Speichern" Width="100" Margin="5" Click="BtnSave_Click" />
       <Button x:Name="btnStart" Content="Start" Width="100" Margin="5" Click="BtnStart_Click" />
     </StackPanel>
