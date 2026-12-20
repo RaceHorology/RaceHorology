@@ -42,6 +42,7 @@ using System.Linq;
 using System.Media;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -788,13 +789,7 @@ namespace RaceHorology
 
       if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
       {
-        ShowManualMode(true);
-        // A just expanded panel is not yet laid out and cannot take the focus before
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
-        {
-          txtStartNumber.Focus();
-          txtStartNumber.SelectAll();
-        }));
+        FocusManualStartNumber();
         e.Handled = true;
       }
       else if (e.Key == Key.F2)
@@ -968,6 +963,18 @@ namespace RaceHorology
     }
 
 
+    private void FocusManualStartNumber()
+    {
+      ShowManualMode(true);
+      // A just expanded panel is not yet laid out and cannot take the focus before
+      Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+      {
+        txtStartNumber.Focus();
+        txtStartNumber.SelectAll();
+      }));
+    }
+
+
     private void btnManualModeShow_Click(object sender, RoutedEventArgs e)
     {
       ShowManualMode(gridManualMode.Visibility != Visibility.Visible);
@@ -1101,6 +1108,46 @@ namespace RaceHorology
         txtStartNumber.Text = entry.StartNumber.ToString();
       }
 
+    }
+
+    private void dgStarters_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+      // SelectionChanged alone misses clicks on the already selected row
+      uint? startNumber = getStartNumberOfClickedRow(sender as DataGrid, e.OriginalSource);
+      if (startNumber != null)
+        txtStartNumber.Text = startNumber.ToString();
+    }
+
+    private void dgStarters_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+      uint? startNumber = getStartNumberOfClickedRow(sender as DataGrid, e.OriginalSource);
+      if (startNumber != null)
+      {
+        txtStartNumber.Text = startNumber.ToString();
+        FocusManualStartNumber();
+        e.Handled = true;
+      }
+    }
+
+    private static uint? getStartNumberOfClickedRow(DataGrid grid, object originalSource)
+    {
+      for (var element = originalSource as DependencyObject; element != null && element != grid;
+           element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
+      {
+        // Clicking a button of the row (e.g. NaS) is no transfer
+        if (element is ButtonBase)
+          return null;
+
+        if (element is DataGridRow row)
+        {
+          if (row.Item is StartListEntry sle)
+            return sle.StartNumber;
+          if (row.Item is RunResult rr)
+            return rr.StartNumber;
+          return null;
+        }
+      }
+      return null;
     }
 
     private void dgRunning_SelectionChanged(object sender, SelectionChangedEventArgs e)
