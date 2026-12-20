@@ -344,7 +344,7 @@ namespace LiveTimingFIS
       if (_tcpClient != null)
         return;
 
-      _fisHostName = "live.fisski.com";
+      _fisHostName = "livedata.fis-ski.com";
       _fisPort = fisPort;
 
       _sequence = 0;
