@@ -1172,17 +1172,17 @@ namespace RaceHorologyLib
       if (string.IsNullOrEmpty(disqualifyText))
         return;
 
-      // If the string ends with a number, this returns that number
-      string number = new string(disqualifyText
-                          .Reverse()
-                          .TakeWhile(c => char.IsDigit(c))
-                          .Reverse()
-                          .ToArray());
+      // The goal part is a trailing gate number or list / range of gate numbers, a gate number may
+      // carry one letter, e.g. "12", "1a", "2,4,6-7" or "3 - 5b"
+      var match = System.Text.RegularExpressions.Regex.Match(
+        disqualifyText,
+        @"^(?<reason>.*?)\s*(?<goal>\d+[a-zA-Z]?(?:(?:\s*[,;/\-]\s*|\s+)\d+[a-zA-Z]?)*)\s*$",
+        System.Text.RegularExpressions.RegexOptions.Singleline);
 
-      if (!string.IsNullOrWhiteSpace(number))
+      if (match.Success)
       {
-        goalNumber = number.Trim();
-        reason = disqualifyText.Substring(0, disqualifyText.LastIndexOf(number)).Trim();
+        goalNumber = match.Groups["goal"].Value;
+        reason = match.Groups["reason"].Value.Trim();
       }
       else
         reason = disqualifyText;
