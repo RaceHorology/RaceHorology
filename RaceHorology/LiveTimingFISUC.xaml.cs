@@ -130,7 +130,8 @@ namespace RaceHorology
       {
         _liveTimingFIS.Race = _thisRace;
         _liveTimingFIS.StatusChanged += liveTimingFIS_StatusChanged;
-        _liveTimingFIS.Connect(int.Parse(cfg.LivetimingParams["FIS_Port"]));
+        cfg.LivetimingParams.TryGetValue("FIS_Host", out string fisHost);
+        _liveTimingFIS.Connect(int.Parse(cfg.LivetimingParams["FIS_Port"]), fisHost);
         _liveTimingFIS.Login(cfg.LivetimingParams["FIS_RaceCode"], cfg.LivetimingParams["FIS_Category"], cfg.LivetimingParams["FIS_Pasword"]);
         _liveTimingFIS.Start();
       }
@@ -182,6 +183,9 @@ namespace RaceHorology
       if (cfg.LivetimingParams == null)
         return;
 
+      cfg.LivetimingParams.TryGetValue("FIS_Host", out string fisHost);
+      txtHost.Text = fisHost ?? "";
+
       try
       {
         txtRaceCode.Text = cfg.LivetimingParams["FIS_RaceCode"];
@@ -202,6 +206,7 @@ namespace RaceHorology
       cfg.LivetimingParams["FIS_Category"] = txtCategory.Text;
       cfg.LivetimingParams["FIS_Pasword"] = txtPassword.Password;
       cfg.LivetimingParams["FIS_Port"] = txtPort.Text;
+      cfg.LivetimingParams["FIS_Host"] = txtHost.Text.Trim();
     }
   }
 }

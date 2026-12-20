@@ -339,12 +339,22 @@ namespace LiveTimingFIS
     }
 
 
-    public void Connect(int fisPort)
+    /// <summary>
+    /// Host name of the FIS live timing server, used if no host name is configured.
+    /// </summary>
+    public const string DefaultFisHostName = "livedata.fis-ski.com";
+
+    /// <summary>
+    /// Connects to the FIS live timing server.
+    /// </summary>
+    /// <param name="fisPort">TCP port of the FIS live timing server.</param>
+    /// <param name="fisHostName">Host name of the FIS live timing server; <see cref="DefaultFisHostName"/> if null or empty.</param>
+    public void Connect(int fisPort, string fisHostName = null)
     {
       if (_tcpClient != null)
         return;
 
-      _fisHostName = "live.fisski.com";
+      _fisHostName = string.IsNullOrWhiteSpace(fisHostName) ? DefaultFisHostName : fisHostName.Trim();
       _fisPort = fisPort;
 
       _sequence = 0;
