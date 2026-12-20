@@ -304,6 +304,50 @@ namespace RaceHorology
 
       createParticipantOfRaceColumns();
       createParticipantOfRaceCheckboxes();
+      observeRaceParticipants();
+    }
+
+
+    List<Race> _observedRaces = new List<Race>();
+    bool _raceCheckboxesUpdatePending = false;
+
+    /// <summary>
+    /// Observes the participants of all races to keep the race checkboxes of the edit fields up to date
+    /// </summary>
+    private void observeRaceParticipants()
+    {
+      foreach (var race in _observedRaces)
+        race.GetParticipants().CollectionChanged -= RaceParticipants_CollectionChanged;
+
+      _observedRaces = _dm.GetRaces().ToList();
+
+      foreach (var race in _observedRaces)
+        race.GetParticipants().CollectionChanged += RaceParticipants_CollectionChanged;
+    }
+
+    private void RaceParticipants_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+    {
+      // storeParticipant() modifies the races itself, the checkboxes are already up to date then
+      if (_withinStoreParticipant || _raceCheckboxesUpdatePending)
+        return;
+
+      var selected = new HashSet<Participant>(dgParticipants.SelectedItems.OfType<ParticipantEdit>().Select(pe => pe.Participant));
+      bool affectsSelection(System.Collections.IList list)
+      {
+        return list != null && list.OfType<RaceParticipant>().Any(rp => selected.Contains(rp.Participant));
+      }
+
+      // Keep pending changes of other participants' race checkboxes, only update if the selection is affected
+      if (e.Action != NotifyCollectionChangedAction.Reset && !affectsSelection(e.NewItems) && !affectsSelection(e.OldItems))
+        return;
+
+      // Collect bulk changes (e.g. an import) into one update
+      _raceCheckboxesUpdatePending = true;
+      Dispatcher.BeginInvoke(new Action(() =>
+      {
+        _raceCheckboxesUpdatePending = false;
+        updateParticipantRaceCheckboxes(dgParticipants.SelectedItems.OfType<ParticipantEdit>().ToList());
+      }));
     }
 
 
@@ -328,9 +372,20 @@ namespace RaceHorology
       for (int i = 0; i < _dm.GetRaces().Count; i++)
       {
         Race race = _dm.GetRace(i);
-        dgParticipants.Columns.Add(new DataGridCheckBoxColumn
+
+        // A template column (instead of DataGridCheckBoxColumn) toggles with a single click and writes through immediately
+        var cbFactory = new FrameworkElementFactory(typeof(CheckBox));
+        cbFactory.SetBinding(CheckBox.IsCheckedProperty, new Binding(string.Format("ParticipantOfRace[{0}]", i))
         {
-          Binding = new Binding(string.Format("ParticipantOfRace[{0}]", i)),
+          Mode = BindingMode.TwoWay,
+          UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
+        });
+        cbFactory.SetValue(CheckBox.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cbFactory.SetValue(CheckBox.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+        dgParticipants.Columns.Add(new DataGridTemplateColumn
+        {
+          CellTemplate = new DataTemplate { VisualTree = cbFactory },
           Header = race.RaceType.ToString()
         });
         dgParticipants.Columns.Add(new DataGridTextColumn
@@ -399,17 +454,18 @@ namespace RaceHorology
       updatePartcipantCombobox(cmbClass, GetPropertyValues(items, "Class"));
       updatePartcipantCombobox(cmbTeam, GetPropertyValues(items, "TeamVal"));
 
+      updateParticipantRaceCheckboxes(items.OfType<ParticipantEdit>().ToList());
+    }
+
+    private void updateParticipantRaceCheckboxes(IList<ParticipantEdit> items)
+    {
       for (int i = 0; i < spRaces.Children.Count; i++)
       {
+        Race race = _dm.GetRace(i);
         List<object> values = new List<object>();
         foreach (var item in items)
-        {
-          Race race = _dm.GetRace(i);
-          if (race != null)
-            values.Add(race.GetParticipants().FirstOrDefault(rp => rp.Participant == ((ParticipantEdit)item).Participant) != null);
-          else
-            values.Add(false);
-        }
+          values.Add(race != null && race.GetParticipant(item.Participant) != null);
+
         updatePartcipantCheckbox(spRaces.Children[i] as CheckBox, values);
       }
     }
@@ -708,6 +764,15 @@ namespace RaceHorology
     {
       _participant = p;
       _races = races;
+
+      foreach (var r in _races)
+        r.GetParticipants().CollectionChanged += RaceParticipants_CollectionChanged;
+    }
+
+    private void RaceParticipants_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
+    {
+      if (e.Action == NotifyCollectionChangedAction.Reset || PointsOfRace.RelatedTo(e, _participant))
+        NotifyPropertyChanged(Binding.IndexerName);
     }
 
     public bool this[int i]
@@ -717,9 +782,10 @@ namespace RaceHorology
         if (i >= _races.Count)
           return false;
 
-        return _races[i].GetParticipants().FirstOrDefault(rp => rp.Participant == _participant) != null;
+        return _races[i].GetParticipant(_participant) != null;
       }
 
+      // Notification happens via RaceParticipants_CollectionChanged
       set
       {
         if (i < _races.Count)
@@ -732,8 +798,6 @@ namespace RaceHorology
           {
             _races[i].RemoveParticipant(_participant);
           }
-
-          NotifyPropertyChanged();
         }
       }
     }
@@ -773,7 +837,7 @@ namespace RaceHorology
 
       observeRaces();
     }
-    private static bool relatedTo(NotifyCollectionChangedEventArgs e, Participant p)
+    internal static bool RelatedTo(NotifyCollectionChangedEventArgs e, Participant p)
     {
       bool relatedTo(System.Collections.IList list, Participant lp)
       {
@@ -796,7 +860,7 @@ namespace RaceHorology
 
     private void RaceParticipants_CollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
     {
-      if (relatedTo(e, _participant))
+      if (RelatedTo(e, _participant))
         observeRaces();
     }
 
