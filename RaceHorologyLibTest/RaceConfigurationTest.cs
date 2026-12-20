@@ -37,6 +37,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using RaceHorologyLib;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace RaceHorologyLibTest
@@ -359,6 +360,55 @@ namespace RaceHorologyLibTest
       TestUtilities.AreEqualByJson(testConfig1, model.GlobalRaceConfig);
       TestUtilities.AreEqualByJson(testConfig1, model.GetRace(0).RaceConfiguration);
 
+    }
+
+
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_Empty.mdb")]
+    [DeploymentItem(@"raceconfigpresets\Vereinsrennen - BestOfTwo.preset", @"raceconfigpresets")]
+    public void GlobalRaceConfig_StaysGlobalAfterClearingLocalConfig_WithLegacyConfigFile()
+    {
+      string dbFilename = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_Empty.mdb");
+
+      RaceHorologyLib.Database db = new RaceHorologyLib.Database();
+      db.Connect(dbFilename);
+      AppDataModel model = new AppDataModel(db);
+      Race race = model.GetRace(0);
+
+      // Legacy race config file (older versions stored the race config next to the database)
+      string legacyConfigFile = System.IO.Path.Combine(
+        System.IO.Path.GetDirectoryName(dbFilename),
+        System.IO.Path.GetFileNameWithoutExtension(dbFilename) + "_" + race.RaceType.ToString() + ".config");
+      var legacyConfig = model.GlobalRaceConfig.Copy();
+      legacyConfig.Name = "Legacy";
+      System.IO.File.WriteAllText(legacyConfigFile, Newtonsoft.Json.JsonConvert.SerializeObject(legacyConfig));
+
+      var localConfig = model.GlobalRaceConfig.Copy();
+      localConfig.Name = "Local";
+      race.RaceConfiguration = localConfig;
+      Assert.IsTrue(race.IsRaceConfigurationLocal);
+
+      // "Globale Konfiguration nutzen"
+      race.RaceConfiguration = null;
+      Assert.IsFalse(race.IsRaceConfigurationLocal);
+
+      // Save global config
+      var globalConfig = model.GlobalRaceConfig.Copy();
+      globalConfig.Name = "GlobalChanged";
+      model.GlobalRaceConfig = globalConfig;
+
+      Assert.IsFalse(race.IsRaceConfigurationLocal);
+      Assert.AreEqual("GlobalChanged", race.RaceConfiguration.Name);
+      model.Close();
+
+      // Reopen
+      RaceHorologyLib.Database db2 = new RaceHorologyLib.Database();
+      db2.Connect(dbFilename);
+      AppDataModel model2 = new AppDataModel(db2);
+      Race race2 = model2.GetRaces().First(r => r.RaceType == race.RaceType);
+      Assert.IsFalse(race2.IsRaceConfigurationLocal);
+      Assert.AreEqual("GlobalChanged", race2.RaceConfiguration.Name);
+      model2.Close();
     }
 
 
