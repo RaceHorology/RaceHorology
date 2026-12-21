@@ -5,8 +5,11 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:RaceHorology"
         mc:Ignorable="d"
-        Title="StdProgressDlg" Height="80" Width="300">
+        Title="StdProgressDlg" Width="300" SizeToContent="Height" Closing="Window_Closing">
   
-  <local:StdProgressUC x:Name="progressUC"/>
+  <StackPanel>
+    <local:StdProgressUC x:Name="progressUC"/>
+    <Button x:Name="btnCancel" Content="Abbrechen" HorizontalAlignment="Center" Margin="5" Padding="5,2" MinWidth="100" Visibility="Collapsed" Click="btnCancel_Click"/>
+  </StackPanel>
   
 </Window>
