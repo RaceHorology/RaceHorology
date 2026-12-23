@@ -118,19 +118,11 @@ namespace RaceHorologyLibTest
     }
 
 
-    static List<LiveDataProvider> createLiveDataProviders(AppDataModel dm, List<string> sentData)
+    static LiveDataProviderSet createLiveDataProviders(AppDataModel dm, List<string> sentData)
     {
-      // Same providers as LiveDataBehavior uses
-      var providers = new List<LiveDataProvider>
-      {
-        new RaceDataProvider(dm),
-        new RemainingStartListDataProvider(dm, 3),
-        new OnTrackDataProvider(dm),
-        new OnTrackEventsProvider(dm),
-        new RaceResultDataProvider(dm)
-      };
-      foreach (var p in providers)
-        p.NewDataToSend += (source, e) => { lock (sentData) sentData.Add(e.Data); };
+      // Same providers as LiveDataBehavior and LiveRelayClient use
+      var providers = new LiveDataProviderSet(dm);
+      providers.NewDataToSend += (source, e) => { lock (sentData) sentData.Add(e.Data); };
       return providers;
     }
 
@@ -138,7 +130,7 @@ namespace RaceHorologyLibTest
     /// Processes the dispatcher queue of the test thread (the providers send via Dispatcher.Invoke from timer threads)
     /// until the condition is met or the timeout elapsed.
     /// </summary>
-    static bool pumpUntil(Func<bool> condition, int timeoutMs = 3000)
+    internal static bool pumpUntil(Func<bool> condition, int timeoutMs = 3000)
     {
       var end = DateTime.Now.AddMilliseconds(timeoutMs);
       while (DateTime.Now < end)
@@ -171,12 +163,10 @@ namespace RaceHorologyLibTest
 
       var sentData = new List<string>();
       var providers = createLiveDataProviders(dm, sentData);
-      foreach (var p in providers)
-        p.SendInitial();
+      providers.SendInitial();
       pumpUntil(() => false, 500);
 
-      foreach (var p in providers)
-        p.Dispose();
+      providers.Dispose();
     }
 
     /// <summary>
@@ -198,20 +188,17 @@ namespace RaceHorologyLibTest
 
       // A current race without a current race run (SetCurrentRace() resets the race run)
       Assert.IsNull(dm.GetCurrentRaceRun());
-      foreach (var p in providers)
-        p.SendInitial();
+      providers.SendInitial();
       pumpUntil(() => false, 500);
 
       dm.SetCurrentRaceRun(race.GetRun(0));
       Assert.IsTrue(pumpUntil(() => containsType(sentData, "onstart") && containsType(sentData, "ontrack")), "lists of the new current race run are sent");
 
       dm.SetCurrentRace(null);
-      foreach (var p in providers)
-        p.SendInitial();
+      providers.SendInitial();
       pumpUntil(() => false, 500);
 
-      foreach (var p in providers)
-        p.Dispose();
+      providers.Dispose();
     }
   }
 }

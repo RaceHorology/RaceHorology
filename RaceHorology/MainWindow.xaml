@@ -93,6 +93,8 @@
               <ColumnDefinition Width="2*" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="1*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
           </Grid>
         </ItemsPanelTemplate>
@@ -138,6 +140,15 @@
           <Button x:Name="btnTimingDeviceStartStop" Content="..." Margin="10,0,5,0" Padding="5,2,5,2"  Grid.Column="2" Click="btnTimingDeviceStartStop_Click"/>
           <Button x:Name="btnTimingDeviceDebug" Content="Details" Margin="5,0,10,0" Padding="5,2,5,2"  Grid.Column="3" Click="btnTimingDeviceDebug_Click"/>
         </Grid>
+      </StatusBarItem>
+
+      <Separator x:Name="sepLiveServer" Grid.Column="3" Margin="10,0,10,0" Background="White" Visibility="Collapsed"/>
+
+      <StatusBarItem x:Name="sbiLiveServer" Grid.Column="4" Visibility="Collapsed" VerticalAlignment="Stretch">
+        <StackPanel Orientation="Horizontal">
+          <Label Content="Live-Server: " Margin="0" VerticalAlignment="Top" FontSize="12"/>
+          <Label x:Name="lblLiveServerStatus" Content="---" Margin="0,0,10,0" VerticalAlignment="Top" FontSize="12"/>
+        </StackPanel>
       </StatusBarItem>
 
     </StatusBar>

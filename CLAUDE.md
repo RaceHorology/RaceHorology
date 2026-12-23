@@ -35,6 +35,7 @@ vstest.console.exe /Platform:x86 RaceHorologyLibTest\bin\x86\Debug\RaceHorologyL
 - Test data (`.mdb` databases, race `.config` files, device logs, import files) lives in `RaceHorologyLibTest/TestDataBases/` and is pulled in per test via `[DeploymentItem(...)]`. Use `TestUtilities.CreateWorkingFileFrom(...)` to work on a copy rather than the original file.
 - PDF report tests generate a PDF and compare it with a checked-in reference ("shall") PDF using iText's `CompareTool` (`TestUtilities.GenerateAndCompareAgainstPdf`). When report layout changes intentionally, the reference PDFs must be regenerated and committed.
 - `TestDataGenerator` and `DummyDataBase` in `TestUtilities.cs` build in-memory models without a database.
+- The external live server has its own xUnit tests (.NET 10 SDK): `dotnet test RaceHorologyLiveServer.Tests`.
 
 ## Architecture
 
@@ -49,6 +50,7 @@ vstest.console.exe /Platform:x86 RaceHorologyLibTest\bin\x86\Debug\RaceHorologyL
 | `RHAlgeTimyUSB/` | Wrapper around the native ALGE Timy USB DLLs |
 | `RHDevTools/` | Console tool with DSVAlpin database helpers for development |
 | `RaceHorologySetup/` | WiX installer (`Product.wxs`) |
+| `RaceHorologyLiveServer/`, `RaceHorologyLiveServer.Tests/` | External live server (ASP.NET Core, .NET 10, Docker image) relaying the live data to any number of viewers, plus xUnit tests; **not** part of `RaceHorology.sln` |
 
 ### Core library (`RaceHorologyLib`)
 
@@ -60,7 +62,7 @@ vstest.console.exe /Platform:x86 RaceHorologyLibTest\bin\x86\Debug\RaceHorologyL
 - **Import/export**: `Import.cs`, `DSVImport.cs`, `FISImport.cs`, `Export.cs`, `DSVExport.cs`.
 - **Calculations**: `DSVCalculations.cs`, `FISCalculations.cs` (points/penalties).
 - **Reports**: `PDFReports.cs` (iText7, fonts in `resources/`), `PrintCertificate.cs`, referee reports (`RefereeReport*.cs`, `RefereeProtocol.cs`).
-- **Live data server**: `DSVAlpin2HTTPServer.cs` serves start lists/results over HTTP and pushes updates via WebSockets (`/api/LiveData`, websocket-sharp).
+- **Live data server**: `DSVAlpin2HTTPServer.cs` serves start lists/results over HTTP (`LiveDataApi`) and pushes updates via WebSockets (`/api/LiveData`, websocket-sharp, `LiveDataProviderSet`). `LiveRelayClient.cs` publishes the same data of one race over one outgoing WebSocket to the external live server (`RaceHorologyLiveServer/`), one client per race (`LiveRelayManager`); its settings are stored per race in `RHMisc` (key encrypted with DPAPI).
 
 ## Conventions
 
@@ -75,4 +77,5 @@ GitHub Actions (`.github/workflows/main.yml`) builds Debug + Release, builds and
 
 - Version is computed by semantic-version from `v*` tags, bumped on every commit; put `(release-MINOR)` or `(release-MAJOR)` in a commit message to bump those parts.
 - `main` publishes a pre-release; `release/*` publishes an official GitHub release.
+- The `live_server` job tests the external live server and builds its Docker image; for `main` (tag `main`) and `release/*` (tag `latest`) it pushes it to `ghcr.io/racehorology/racehorology-liveserver`.
 - Work on `feature/*` or `bugfix/*` branches and open PRs against `main`.

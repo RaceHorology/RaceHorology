@@ -1,0 +1,24 @@
+@page
+@model RaceHorologyLiveServer.Pages.Admin.LoginModel
+@{
+  ViewData["Title"] = "Anmelden";
+}
+<h1>Anmelden</h1>
+@if (Model.Disabled)
+{
+  <p class="notice">Der Admin-Bereich ist deaktiviert. Zum Aktivieren die Umgebungsvariable <code>RHLive__AdminPassword</code> setzen.</p>
+}
+else
+{
+  <form method="post">
+    <p>
+      <label for="password">Passwort</label><br />
+      <input id="password" type="password" name="Password" autofocus required />
+    </p>
+    @if (Model.Error != null)
+    {
+      <p class="error">@Model.Error</p>
+    }
+    <button type="submit">Anmelden</button>
+  </form>
+}

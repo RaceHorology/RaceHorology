@@ -319,8 +319,11 @@
           </StackPanel>
         </TabItem.Header>
 
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
         <Grid>
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -332,7 +335,11 @@
 
           <Label Content="FIS" FontSize="16" Margin="5,25,0,0" Grid.Row="2"/>
           <local:LiveTimingFISUC x:Name="liveTimingFISUC" Grid.Row="3" />
+
+          <Label Content="Externer Live-Server" FontSize="16" Margin="5,25,0,0" Grid.Row="4"/>
+          <local:LiveServerUC x:Name="ucLiveServer" Grid.Row="5" />
         </Grid>
+        </ScrollViewer>
       </TabItem>
       <TabItem x:Name="tabItemTiming" FontSize="12">
         <TabItem.Header>

@@ -71,13 +71,14 @@ namespace RaceHorology
     FISInterfaceModel _fisData;
 
     LiveTimingMeasurement _liveTimingMeasurement;
+    LiveRelayManager _liveRelays;
     ComboBox _cmbLiveTimingStatus;
 
     public ObservableCollection<ParticipantClass> ParticipantClasses { get; }
     public ObservableCollection<Team> Teams { get; }
     public ObservableCollection<ParticipantCategory> ParticipantCategories { get; }
 
-    public CompetitionUC(AppDataModel dm, LiveTimingMeasurement liveTimingMeasurement, ComboBox cmbLiveTimingStatus)
+    public CompetitionUC(AppDataModel dm, LiveTimingMeasurement liveTimingMeasurement, LiveRelayManager liveRelays, ComboBox cmbLiveTimingStatus)
     {
       _dm = dm;
       _dsvData = new DSVInterfaceModel(_dm);
@@ -88,6 +89,7 @@ namespace RaceHorology
       ParticipantCategories = _dm.GetParticipantCategories();
 
       _liveTimingMeasurement = liveTimingMeasurement;
+      _liveRelays = liveRelays;
       _cmbLiveTimingStatus = cmbLiveTimingStatus;
 
       InitializeComponent();
@@ -164,7 +166,7 @@ namespace RaceHorology
 
       tabRace.FontSize = 16;
 
-      RaceUC raceUC = new RaceUC(_dm, r, _liveTimingMeasurement, _cmbLiveTimingStatus);
+      RaceUC raceUC = new RaceUC(_dm, r, _liveTimingMeasurement, _liveRelays, _cmbLiveTimingStatus);
       tabRace.Content = raceUC;
     }
 
