@@ -223,6 +223,30 @@ namespace RaceHorologyLibTest
         Assert.AreEqual("Vorbei am Tor 12 aaa", r);
         Assert.AreEqual("13", g);
       }
+      {
+        string r, g;
+        RaceHorologyLib.RunResultExtension.SplitDisqualifyText("Vorbei am Tor 2,4,6-7", out r, out g);
+        Assert.AreEqual("Vorbei am Tor", r);
+        Assert.AreEqual("2,4,6-7", g);
+      }
+      {
+        string r, g;
+        RaceHorologyLib.RunResultExtension.SplitDisqualifyText("Eingefädelt am Tor 3, 5 - 8", out r, out g);
+        Assert.AreEqual("Eingefädelt am Tor", r);
+        Assert.AreEqual("3, 5 - 8", g);
+      }
+      {
+        string r, g;
+        RaceHorologyLib.RunResultExtension.SplitDisqualifyText("Vorbei am Tor 1a", out r, out g);
+        Assert.AreEqual("Vorbei am Tor", r);
+        Assert.AreEqual("1a", g);
+      }
+      {
+        string r, g;
+        RaceHorologyLib.RunResultExtension.SplitDisqualifyText("Vorbei am Tor 1a, 3", out r, out g);
+        Assert.AreEqual("Vorbei am Tor", r);
+        Assert.AreEqual("1a, 3", g);
+      }
 
       RunResult rr = new RunResult(null);
       rr.DisqualText = "Vorbei am Tor 12";
