@@ -256,10 +256,11 @@ namespace RaceHorology
       if (cmbConfigErgebnis.SelectedIndex >= 0)
         cfg.RaceResultView = (string)((CBItem)cmbConfigErgebnis.SelectedValue).Value;
 
-      if (chkConfigPenalty.IsChecked == true)
+      // Init() refills the combo boxes and triggers updateConfigHints() while the check box still shows the old state
+      if (chkConfigPenalty.IsChecked == true && cmbConfigPenalty.SelectedValue is CBItem penaltyMode)
       {
         try { cfg.RaceResultView_PenaltyRuleCutOffValue = double.Parse(txtValuePenaltyCutOff.Text); } catch (Exception) { }
-        cfg.RaceResultView_PenaltyRuleMode = (RaceConfiguration.EPenaltyMode)((CBItem)cmbConfigPenalty.SelectedValue).Value;
+        cfg.RaceResultView_PenaltyRuleMode = (RaceConfiguration.EPenaltyMode)penaltyMode.Value;
       }
       else
         cfg.RaceResultView_PenaltyRuleMode = RaceConfiguration.EPenaltyMode.Off;
