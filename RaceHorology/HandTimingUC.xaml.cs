@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -56,6 +57,7 @@ namespace RaceHorology
     COMPortViewModel _comPorts;
     HandTimingVMManager _handTimingVMManager;
     HandTimingVM _currentHandTimingVM;
+    CancellationTokenSource _loadCancellation;
 
     private AppDataModel _dm;
     private Race _race;
@@ -103,6 +105,8 @@ namespace RaceHorology
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+      _loadCancellation?.Cancel();
+
       storeLastConfig();
 
       _handTimingVMManager.SaveHandTimingToFile();
@@ -179,9 +183,13 @@ namespace RaceHorology
 
       IHandTiming handTiming = HandTimingDevices.CreateHandTiming(device, devicePort);
 
+      _loadCancellation = new CancellationTokenSource();
+      CancellationToken cancellationToken = _loadCancellation.Token;
+      IsEnabled = false;
+
       Progress<StdProgress> progress = new Progress<StdProgress>();
-      StdProgressDlg dlgProgress = new StdProgressDlg();
-      dlgProgress.ShowAndClose(progress);
+      StdProgressDlg dlgProgress = new StdProgressDlg { Owner = Window.GetWindow(this), WindowStartupLocation = WindowStartupLocation.CenterOwner };
+      dlgProgress.ShowAndClose(progress, _loadCancellation);
 
       handTiming.DoProgressReport(progress);
 
@@ -189,17 +197,15 @@ namespace RaceHorology
       {
         using (handTiming)
         {
-          try
-          {
-            handTiming.Connect();
-            handTiming.StartGetTimingData();
-            _currentHandTimingVM.AddHandTimings(handTiming.TimingData());
-          }
-          catch(Exception)
-          { throw; }
+          handTiming.Connect();
+          handTiming.StartGetTimingData();
+          _currentHandTimingVM.AddHandTimings(handTiming.TimingData(cancellationToken));
         }
       }).ContinueWith((t) =>
       {
+        _loadCancellation = null;
+        IsEnabled = true;
+
         if (t.IsFaulted)
         {
           MessageBox.Show(
@@ -320,6 +326,30 @@ namespace RaceHorology
     private void btnCancel_Click(object sender, RoutedEventArgs e)
     {
       Finished?.Invoke(this, new EventArgs());
+    }
+
+    /// <summary>
+    /// If hand times are still being loaded, asks whether loading shall be cancelled (and cancels it).
+    /// Returns false if the user wants to continue loading.
+    /// </summary>
+    public bool ConfirmCancelLoading()
+    {
+      if (_loadCancellation == null || _loadCancellation.IsCancellationRequested)
+        return true;
+
+      var result = MessageBox.Show(
+        Window.GetWindow(this),
+        "Es werden noch Handzeiten geladen.\n\nLaden abbrechen und schließen?",
+        "Handzeit laden",
+        MessageBoxButton.YesNo,
+        MessageBoxImage.Question,
+        MessageBoxResult.No);
+
+      if (result != MessageBoxResult.Yes)
+        return false;
+
+      _loadCancellation?.Cancel();
+      return true;
     }
   }
 }

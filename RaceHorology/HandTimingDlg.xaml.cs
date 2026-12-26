@@ -23,6 +23,8 @@ namespace RaceHorology
     public HandTimingDlg()
     {
       InitializeComponent();
+
+      Closing += HandTimingDlg_Closing;
     }
 
     public void Init(AppDataModel dm, Race race)
@@ -30,6 +32,12 @@ namespace RaceHorology
       ucHandTiming.Init(dm, race);
 
       ucHandTiming.Finished += UcHandTiming_Finished;
+    }
+
+    private void HandTimingDlg_Closing(object sender, System.ComponentModel.CancelEventArgs e)
+    {
+      if (!ucHandTiming.ConfirmCancelLoading())
+        e.Cancel = true;
     }
 
     private void UcHandTiming_Finished(object sender, EventArgs e)

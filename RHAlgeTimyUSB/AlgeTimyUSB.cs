@@ -36,6 +36,7 @@
 using RaceHorologyLib;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Threading.Tasks.Dataflow;
 
@@ -267,18 +268,18 @@ namespace RHAlgeTimyUSB
       _timy.Send("RSM"); // RSM transfers the stored times
     }
 
-    public IEnumerable<TimingData> TimingData()
+    public IEnumerable<TimingData> TimingData(CancellationToken cancellationToken = default)
     {
       do
       {
         try
         {
-          string dataLine = _buffer.Receive(new TimeSpan(0, 0, 10));
+          string dataLine = _buffer.Receive(new TimeSpan(0, 0, 10), cancellationToken);
           if (dataLine.StartsWith("  ALGE-TIMING")) // END marker
           {
             // End of data => read two more lines
-            _buffer.Receive(); // "  TIMY V 1982"
-            _buffer.Receive(); // "20-10-04  16:54"
+            _buffer.Receive(cancellationToken); // "  TIMY V 1982"
+            _buffer.Receive(cancellationToken); // "20-10-04  16:54"
             break;
           }
           _parser.Parse(dataLine);
@@ -286,6 +287,10 @@ namespace RHAlgeTimyUSB
         catch (TimeoutException)
         {
           break; // no new data
+        }
+        catch (OperationCanceledException)
+        {
+          break;
         }
         catch (Exception)
         { }
