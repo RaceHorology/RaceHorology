@@ -296,15 +296,21 @@ namespace RaceHorologyLib
 
       RaceRunResultViewProvider rVP;
 
-      if (_config.RaceResultView_PenaltyRuleMode != RaceConfiguration.EPenaltyMode.Off)
+      switch (_config.RaceResultView_PenaltyRuleMode)
       {
-        if (_config.RaceResultView_PenaltyRuleMode == RaceConfiguration.EPenaltyMode.BestPlusPercentage)
+        case RaceConfiguration.EPenaltyMode.BestPlusPercentage:
           rVP = new PenaltyRaceRunResultViewProvider(PenaltyRaceRunResultViewProvider.EMode.BestPlusPercentage, _config.RaceResultView_PenaltyRuleCutOffValue);
-        else
+          break;
+        case RaceConfiguration.EPenaltyMode.BestPlusSeconds:
           rVP = new PenaltyRaceRunResultViewProvider(PenaltyRaceRunResultViewProvider.EMode.BestPlusSeconds, _config.RaceResultView_PenaltyRuleCutOffValue);
+          break;
+        case RaceConfiguration.EPenaltyMode.WorstPlusSeconds:
+          rVP = new PenaltyRaceRunResultViewProvider(PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds, _config.RaceResultView_PenaltyRuleCutOffValue);
+          break;
+        default:
+          rVP = new RaceRunResultViewProvider();
+          break;
       }
-      else
-        rVP = new RaceRunResultViewProvider();
 
       if (rVP == null)
         rVP = new RaceRunResultViewProvider();

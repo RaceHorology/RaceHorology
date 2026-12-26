@@ -573,6 +573,54 @@ namespace RaceHorologyLibTest
 
 
     /// <summary>
+    /// Cumulative mode with Sollzeit: participants with Sollzeit stay in the start list,
+    /// placed by their sum incl. Sollzeit, but are never reversed
+    /// </summary>
+    [TestMethod]
+    public void BasedOnCumulativeResultsStartListViewProvider_Sollzeit_Test()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      race.AddRaceRun();
+      race.AddRaceRun();
+      for (int i = 0; i < 5; i++)
+        tg.createRaceParticipant();
+
+      var run1 = race.GetRun(0);
+      var run2 = race.GetRun(1);
+
+      // Sollzeit: worst + 2s
+      // Run 1: worst 60 => Sollzeit 62 for 4 (DIS)
+      run1.SetRunTime(race.GetParticipant(1), TimeSpan.FromSeconds(50));
+      run1.SetRunTime(race.GetParticipant(2), TimeSpan.FromSeconds(52));
+      run1.SetRunTime(race.GetParticipant(3), TimeSpan.FromSeconds(54));
+      run1.SetResultCode(race.GetParticipant(4), RunResult.EResultCode.DIS);
+      run1.SetRunTime(race.GetParticipant(5), TimeSpan.FromSeconds(60));
+      run2.SetRunTime(race.GetParticipant(1), TimeSpan.FromSeconds(50));
+      run2.SetRunTime(race.GetParticipant(2), TimeSpan.FromSeconds(50));
+      run2.SetRunTime(race.GetParticipant(3), TimeSpan.FromSeconds(50));
+      run2.SetRunTime(race.GetParticipant(4), TimeSpan.FromSeconds(39));
+      run2.SetRunTime(race.GetParticipant(5), TimeSpan.FromSeconds(43));
+      foreach (var run in new[] { run1, run2 })
+      {
+        var results = new PenaltyRaceRunResultViewProvider(PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds, 2);
+        results.Init(run, tg.Model);
+        run.SetResultViewProvider(results);
+      }
+
+      // Sum: 1 => 100, 4 => 101 (Sollzeit), 2 => 102, 5 => 103, 3 => 104
+      var provider = new BasedOnResultsFirstRunStartListViewProvider(3, false, true);
+      provider.Init(run2);
+      // Best 3 without Sollzeit (1, 2, 5) reversed, 4 is skipped but stays in the list by its sum
+      CollectionAssert.AreEqual(new uint[] { 5, 2, 1, 4, 3 },
+        new List<uint>(System.Linq.Enumerable.Select(provider.GetViewList(), x => x.StartNumber)));
+
+      var entry4 = System.Linq.Enumerable.First(provider.GetViewList(), x => x.StartNumber == 4) as StartListEntryAdditionalRun;
+      Assert.AreEqual(TimeSpan.FromSeconds(101), entry4.Runtime);
+    }
+
+
+    /// <summary>
     /// Start list based on the best single run of all previous runs (idea from PR #690), incl. penalty rule
     /// </summary>
     [TestMethod]
@@ -1506,6 +1554,132 @@ namespace RaceHorologyLibTest
       Assert.AreEqual(2U, results[1].Position);
       Assert.AreEqual(TimeSpan.FromSeconds(39), results[2].Runtime);
       Assert.AreEqual(2U, results[2].Position);
+    }
+
+
+    /// <summary>
+    /// Sollzeit: NiZ/DIS/NQ get the worst valid time of their group + seconds,
+    /// valid times stay unchanged even if slow; the Sollzeit follows the worst time.
+    /// </summary>
+    [TestMethod]
+    public void PenaltyRaceRunResultViewProviderTest_Sollzeit()
+    {
+      TestDataGenerator tg = new TestDataGenerator();
+      tg.createCatsClassesGroups();
+      tg.Model.SetCurrentRace(tg.Model.GetRace(0));
+      tg.Model.SetCurrentRaceRun(tg.Model.GetCurrentRace().GetRun(0));
+      Race race = tg.Model.GetCurrentRace();
+      RaceRun rr = tg.Model.GetCurrentRaceRun();
+
+      for (int i = 0; i < 7; i++)
+        tg.createRaceParticipant(cat: tg.findCat('M'), cla: tg.findClass("2M (2010)"));
+      for (int i = 0; i < 2; i++)
+        tg.createRaceParticipant(cat: tg.findCat('W'), cla: tg.findClass("2W (2010)"));
+
+      RaceRunResultViewProvider vp = new PenaltyRaceRunResultViewProvider(PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds, 2.0);
+      vp.ChangeGrouping("Participant.Class");
+      vp.Init(rr, tg.Model);
+
+      void checkResults(IList<dynamic> results)
+      {
+        var list = vp.GetView().ViewToList<RunResultWithPosition>();
+        int i = 0;
+        foreach (var r in results)
+        {
+          var entry = list[i];
+          Assert.AreEqual(r.StNr, entry.StartNumber);
+          Assert.AreEqual(r.Position, entry.Position);
+          Assert.AreEqual(r.Time, entry.Runtime);
+          Assert.AreEqual(RunResult.EResultCode.Normal, entry.ResultCode);
+          Assert.AreEqual(r.Sollzeit, ((PenaltyRunResultWithPosition)entry).PenaltyApplied);
+          i++;
+        }
+      }
+
+      rr.SetRunTime(race.GetParticipant(1), TimeSpan.FromSeconds(60));
+      rr.SetRunTime(race.GetParticipant(2), TimeSpan.FromSeconds(61));
+      rr.SetResultCode(race.GetParticipant(3), RunResult.EResultCode.NiZ);
+      rr.SetResultCode(race.GetParticipant(4), RunResult.EResultCode.DIS);
+      rr.SetRunTime(race.GetParticipant(5), TimeSpan.FromSeconds(120));
+      rr.SetResultCode(race.GetParticipant(6), RunResult.EResultCode.NaS);
+      rr.SetRunTime(race.GetParticipant(8), TimeSpan.FromSeconds(50));
+      rr.SetResultCode(race.GetParticipant(9), RunResult.EResultCode.NQ);
+
+      // 2M: Sollzeit 120 + 2 = 122 (the slow 120 is not replaced), 2W: 50 + 2 = 52
+      checkResults(new[] {
+        new { StNr = 1U, Position = 1U, Time = (TimeSpan?)TimeSpan.FromSeconds(60), Sollzeit = false },
+        new { StNr = 2U, Position = 2U, Time = (TimeSpan?)TimeSpan.FromSeconds(61), Sollzeit = false },
+        new { StNr = 5U, Position = 3U, Time = (TimeSpan?)TimeSpan.FromSeconds(120), Sollzeit = false },
+        new { StNr = 3U, Position = 4U, Time = (TimeSpan?)TimeSpan.FromSeconds(122), Sollzeit = true },
+        new { StNr = 4U, Position = 4U, Time = (TimeSpan?)TimeSpan.FromSeconds(122), Sollzeit = true },
+      });
+      var nas = System.Linq.Enumerable.First(vp.GetView().ViewToList<RunResultWithPosition>(), r => r.StartNumber == 6U);
+      Assert.AreEqual(RunResult.EResultCode.NaS, nas.ResultCode);
+      Assert.IsNull(nas.Runtime);
+      var nq = (PenaltyRunResultWithPosition)System.Linq.Enumerable.First(vp.GetView().ViewToList<RunResultWithPosition>(), r => r.StartNumber == 9U);
+      Assert.AreEqual(TimeSpan.FromSeconds(52), nq.Runtime);
+      Assert.AreEqual(2U, nq.Position);
+      Assert.AreEqual(RunResult.EResultCode.NQ, nq.OrgResultCode);
+
+      // Worst one disqualified: Sollzeit shrinks to 61 + 2 = 63
+      rr.SetResultCode(race.GetParticipant(5), RunResult.EResultCode.DIS);
+      checkResults(new[] {
+        new { StNr = 1U, Position = 1U, Time = (TimeSpan?)TimeSpan.FromSeconds(60), Sollzeit = false },
+        new { StNr = 2U, Position = 2U, Time = (TimeSpan?)TimeSpan.FromSeconds(61), Sollzeit = false },
+        new { StNr = 3U, Position = 3U, Time = (TimeSpan?)TimeSpan.FromSeconds(63), Sollzeit = true },
+        new { StNr = 4U, Position = 3U, Time = (TimeSpan?)TimeSpan.FromSeconds(63), Sollzeit = true },
+        new { StNr = 5U, Position = 3U, Time = (TimeSpan?)TimeSpan.FromSeconds(63), Sollzeit = true },
+      });
+
+      // New worst time: Sollzeit grows to 90 + 2 = 92
+      rr.SetRunTime(race.GetParticipant(7), TimeSpan.FromSeconds(90));
+      checkResults(new[] {
+        new { StNr = 1U, Position = 1U, Time = (TimeSpan?)TimeSpan.FromSeconds(60), Sollzeit = false },
+        new { StNr = 2U, Position = 2U, Time = (TimeSpan?)TimeSpan.FromSeconds(61), Sollzeit = false },
+        new { StNr = 7U, Position = 3U, Time = (TimeSpan?)TimeSpan.FromSeconds(90), Sollzeit = false },
+        new { StNr = 3U, Position = 4U, Time = (TimeSpan?)TimeSpan.FromSeconds(92), Sollzeit = true },
+        new { StNr = 4U, Position = 4U, Time = (TimeSpan?)TimeSpan.FromSeconds(92), Sollzeit = true },
+        new { StNr = 5U, Position = 4U, Time = (TimeSpan?)TimeSpan.FromSeconds(92), Sollzeit = true },
+      });
+    }
+
+
+    /// <summary>
+    /// Without any valid time in the group there is no Sollzeit, the original result codes stay.
+    /// </summary>
+    [TestMethod]
+    public void PenaltyRaceRunResultViewProviderTest_SollzeitWithoutValidTime()
+    {
+      TestDataGenerator tg = new TestDataGenerator();
+      tg.Model.SetCurrentRace(tg.Model.GetRace(0));
+      tg.Model.SetCurrentRaceRun(tg.Model.GetCurrentRace().GetRun(0));
+      Race race = tg.Model.GetCurrentRace();
+      RaceRun rr = tg.Model.GetCurrentRaceRun();
+
+      tg.createRaceParticipants(3);
+
+      RaceRunResultViewProvider vp = new PenaltyRaceRunResultViewProvider(PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds, 2.0);
+      vp.Init(rr, tg.Model);
+
+      rr.SetResultCode(race.GetParticipant(1), RunResult.EResultCode.NiZ);
+      rr.SetResultCode(race.GetParticipant(2), RunResult.EResultCode.DIS);
+
+      var results = vp.GetView().ViewToList<RunResultWithPosition>();
+      var r1 = (PenaltyRunResultWithPosition)System.Linq.Enumerable.First(results, r => r.StartNumber == 1U);
+      var r2 = (PenaltyRunResultWithPosition)System.Linq.Enumerable.First(results, r => r.StartNumber == 2U);
+      Assert.AreEqual(RunResult.EResultCode.NiZ, r1.ResultCode);
+      Assert.IsNull(r1.Runtime);
+      Assert.IsFalse(r1.PenaltyApplied);
+      Assert.AreEqual(RunResult.EResultCode.DIS, r2.ResultCode);
+      Assert.IsNull(r2.Runtime);
+      Assert.IsFalse(r2.PenaltyApplied);
+
+      // First valid time: Sollzeit 40 + 2 = 42
+      rr.SetRunTime(race.GetParticipant(3), TimeSpan.FromSeconds(40));
+      Assert.AreEqual(RunResult.EResultCode.Normal, r1.ResultCode);
+      Assert.AreEqual(TimeSpan.FromSeconds(42), r1.Runtime);
+      Assert.IsTrue(r1.PenaltyApplied);
+      Assert.AreEqual(TimeSpan.FromSeconds(42), r2.Runtime);
     }
 
 
