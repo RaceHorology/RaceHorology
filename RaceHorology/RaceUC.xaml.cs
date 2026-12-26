@@ -42,9 +42,11 @@ using System.Linq;
 using System.Media;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WebSocketSharp;
 
 namespace RaceHorology
@@ -588,6 +590,8 @@ namespace RaceHorology
         ConnectUiToRaceRun(_currentRaceRun);
 
         ConfigureTimingHelper();
+
+        UpdateManualTimingFields();
       }
     }
 
@@ -785,8 +789,8 @@ namespace RaceHorology
 
       if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
       {
-        txtStartNumber.Focus();
-        txtStartNumber.SelectAll();
+        FocusManualStartNumber();
+        e.Handled = true;
       }
       else if (e.Key == Key.F2)
         BtnManualTimeStore_Click(null, null);
@@ -856,13 +860,22 @@ namespace RaceHorology
 
     private void TxtStartNumber_TextChanged(object sender, TextChangedEventArgs e)
     {
+      UpdateManualTimingFields();
+    }
+
+
+    /// <summary>
+    /// Shows the times of the participant entered in the manual mode for the current race run
+    /// </summary>
+    private void UpdateManualTimingFields()
+    {
       uint startNumber = 0U;
       try { startNumber = uint.Parse(txtStartNumber.Text); } catch (Exception) { }
       RaceParticipant participant = _thisRace.GetParticipant(startNumber);
       if (participant != null)
       {
         txtParticipant.Text = participant.Fullname;
-        RunResult rr = _currentRaceRun.GetResultList().FirstOrDefault(r => r.Participant == participant);
+        RunResult rr = _currentRaceRun?.GetResultList().FirstOrDefault(r => r.Participant == participant);
         if (rr != null)
         {
           txtStart.Text = rr.GetStartTime()?.ToString(@"hh\:mm\:ss\,ffff");
@@ -892,38 +905,85 @@ namespace RaceHorology
 
     private void TestingTime(string command)
     {
+      if (_currentRaceRun == null)
+        return;
+
       uint startNumber = 0U;
       try { startNumber = uint.Parse(txtStartNumber.Text); } catch (Exception) { }
       RaceParticipant participant = _thisRace.GetParticipant(startNumber);
 
       TimeSpan time = DateTime.Now - DateTime.Today;
 
-      if (participant != null)
+      if (command == "stop")
+      {
+        // The start number already moved on to the next starter, the finish belongs to the participant on track for the longest time
+        RaceParticipant firstOnTrack = _currentRaceRun.GetOnTrackList()
+          .Where(r => r.OriginalResult.GetStartTime() != null)
+          .OrderBy(r => r.OriginalResult.GetStartTime())
+          .FirstOrDefault()?.Participant;
+        if (firstOnTrack != null)
+          _currentRaceRun.SetFinishTime(firstOnTrack, time);
+      }
+      else if (participant != null)
       {
         if (command == "start")
+        {
+          RaceParticipant nextStarter = getNextRemainingStarter(participant);
           _currentRaceRun.SetStartTime(participant, time);
-        if (command == "stop")
-          _currentRaceRun.SetFinishTime(participant, time);
+          if (nextStarter != null)
+          {
+            txtStartNumber.Text = nextStarter.StartNumber.ToString();
+            return;
+          }
+        }
         if (command == "clear_start")
           _currentRaceRun.SetStartTime(participant, null);
         if (command == "clear_stop")
           _currentRaceRun.SetFinishTime(participant, null);
       }
+
+      UpdateManualTimingFields();
+    }
+
+
+    /// <summary>
+    /// Returns the participant following the given one in the list of remaining starters, null if there is none or the given one is not a remaining starter
+    /// </summary>
+    private RaceParticipant getNextRemainingStarter(RaceParticipant participant)
+    {
+      var remaining = _rslVP?.GetView()?.OfType<StartListEntry>().ToList();
+      if (remaining == null)
+        return null;
+
+      int idx = remaining.FindIndex(sle => sle.Participant == participant);
+      if (idx < 0 || idx + 1 >= remaining.Count)
+        return null;
+
+      return remaining[idx + 1].Participant;
+    }
+
+
+    private void FocusManualStartNumber()
+    {
+      ShowManualMode(true);
+      // A just expanded panel is not yet laid out and cannot take the focus before
+      Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+      {
+        txtStartNumber.Focus();
+        txtStartNumber.SelectAll();
+      }));
     }
 
 
     private void btnManualModeShow_Click(object sender, RoutedEventArgs e)
     {
-      if (gridManualMode.Visibility == Visibility.Visible)
-      {
-        gridManualMode.Visibility = Visibility.Collapsed;
-        btnManualModeShow.Content = "Anzeigen";
-      }
-      else
-      {
-        gridManualMode.Visibility = Visibility.Visible;
-        btnManualModeShow.Content = "Verstecken";
-      }
+      ShowManualMode(gridManualMode.Visibility != Visibility.Visible);
+    }
+
+    private void ShowManualMode(bool show)
+    {
+      gridManualMode.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+      btnManualModeShow.Content = show ? "Verstecken" : "Anzeigen";
     }
 
 
@@ -1034,9 +1094,9 @@ namespace RaceHorology
       }
 
       if (nextParticipant != null)
-      {
         txtStartNumber.Text = nextParticipant.StartNumber.ToString();
-      }
+      else
+        UpdateManualTimingFields(); // Start number stays the same, show the stored times
 
       txtStartNumber.Focus();
     }
@@ -1048,6 +1108,46 @@ namespace RaceHorology
         txtStartNumber.Text = entry.StartNumber.ToString();
       }
 
+    }
+
+    private void dgStarters_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+      // SelectionChanged alone misses clicks on the already selected row
+      uint? startNumber = getStartNumberOfClickedRow(sender as DataGrid, e.OriginalSource);
+      if (startNumber != null)
+        txtStartNumber.Text = startNumber.ToString();
+    }
+
+    private void dgStarters_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+      uint? startNumber = getStartNumberOfClickedRow(sender as DataGrid, e.OriginalSource);
+      if (startNumber != null)
+      {
+        txtStartNumber.Text = startNumber.ToString();
+        FocusManualStartNumber();
+        e.Handled = true;
+      }
+    }
+
+    private static uint? getStartNumberOfClickedRow(DataGrid grid, object originalSource)
+    {
+      for (var element = originalSource as DependencyObject; element != null && element != grid;
+           element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
+      {
+        // Clicking a button of the row (e.g. NaS) is no transfer
+        if (element is ButtonBase)
+          return null;
+
+        if (element is DataGridRow row)
+        {
+          if (row.Item is StartListEntry sle)
+            return sle.StartNumber;
+          if (row.Item is RunResult rr)
+            return rr.StartNumber;
+          return null;
+        }
+      }
+      return null;
     }
 
     private void dgRunning_SelectionChanged(object sender, SelectionChangedEventArgs e)

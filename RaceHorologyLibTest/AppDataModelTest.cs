@@ -381,6 +381,41 @@ namespace RaceHorologyLibTest
 
 
     /// <summary>
+    /// A manually entered time lifts NaS, NiZ and DIS including the disqualify text and notifies the UI about it
+    /// </summary>
+    [TestMethod]
+    public void RaceRun_Timing_ManualTimeResetsResultCode()
+    {
+      TestDataGenerator tg = new TestDataGenerator();
+      tg.createRaceParticipants(3);
+
+      var race = tg.Model.GetRace(0);
+      var run = race.GetRun(0);
+
+      void check(RaceParticipant participant, Action<RaceParticipant> enterTime)
+      {
+        run.SetResultCode(participant, RunResult.EResultCode.DIS, "Tor 5");
+        var rr = run.GetRunResult(participant);
+        var changedProperties = new List<string>();
+        rr.PropertyChanged += (o, e) => changedProperties.Add(e.PropertyName);
+
+        enterTime(participant);
+
+        Assert.AreEqual(RunResult.EResultCode.Normal, rr.ResultCode);
+        Assert.IsNull(rr.DisqualText);
+        Assert.IsNotNull(rr.Runtime);
+        CollectionAssert.Contains(changedProperties, nameof(RunResult.ResultCode));
+        CollectionAssert.Contains(changedProperties, nameof(RunResult.DisqualText));
+        Assert.IsNotNull(run.GetInFinishList().FirstOrDefault(r => r.Participant == participant));
+      }
+
+      check(race.GetParticipant(1), p => run.SetRunTime(p, new TimeSpan(0, 1, 0)));
+      check(race.GetParticipant(2), p => run.SetStartFinishTime(p, new TimeSpan(8, 0, 0), new TimeSpan(8, 1, 0)));
+      check(race.GetParticipant(3), p => { run.SetStartTime(p, new TimeSpan(8, 0, 0)); run.SetFinishTime(p, new TimeSpan(8, 1, 0)); });
+    }
+
+
+    /// <summary>
     /// Tests RaceRun with some sample scenarios.
     /// Main focus are the lists:
     /// - GetResultList()
