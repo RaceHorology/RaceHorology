@@ -42,11 +42,23 @@ namespace RaceHorology
       {
         string path = openFileDialog.FileName;
 
-        if (System.IO.Path.GetExtension(path).ToLowerInvariant() == ".zip")
-          _importReader = new ImportZipReader(path);
-        else
-          _importReader = new ImportReader(path);
+        IImportReader importReader;
+        try
+        {
+          if (System.IO.Path.GetExtension(path).ToLowerInvariant() == ".zip")
+            importReader = new ImportZipReader(path);
+          else
+            importReader = new ImportReader(path);
+        }
+        catch (Exception ex)
+        {
+          MessageBox.Show(
+            string.Format("Die Datei \"{0}\" konnte nicht gelesen werden.\n\nFehler: {1}", path, ex.Message),
+            "Daten-Import", MessageBoxButton.OK, MessageBoxImage.Error);
+          return false;
+        }
 
+        _importReader = importReader;
         _importMapping = new RaceMapping(_importReader.Columns);
         mappingUC.Mapping = _importMapping;
 
