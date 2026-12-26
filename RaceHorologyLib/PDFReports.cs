@@ -1358,7 +1358,7 @@ namespace RaceHorologyLib
       var results = getView();
       var lr = results as System.Windows.Data.ListCollectionView;
       var row = -1;
-      if (results.Groups != null)
+      if (results?.Groups != null)
       {
         foreach (var group in results.Groups)
         {
@@ -1382,7 +1382,7 @@ namespace RaceHorologyLib
           breaks.Add(row);
         }
       }
-      else
+      else if (results != null)
       {
         int i = 0;
         foreach (var result in results.SourceCollection)
@@ -3338,7 +3338,8 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _race.GetTeamResultsViewProvider().GetView();
+      // No team scoring configured => no provider
+      return _race.GetTeamResultsViewProvider()?.GetView();
     }
 
 
@@ -3552,6 +3553,8 @@ namespace RaceHorologyLib
     protected override Table getResultsTable(List<int> breaks)
     {
       Table table = base.getResultsTable(breaks);
+      if (_race.GetTeamResultsViewProvider() == null)
+        addCommentLineToTable(table, "Keine Mannschaftswertung konfiguriert");
       return table;
     }
 
