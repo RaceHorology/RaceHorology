@@ -150,6 +150,18 @@ namespace RaceHorology
 
     private void btnClearConfiguration_Click(object sender, RoutedEventArgs e)
     {
+      if (_thisRace.IsRaceConfigurationLocal || ucRaceConfig.ExistingChanges())
+      {
+        var result = MessageBox.Show(
+          "Soll die lokale Konfiguration verworfen und die globale Konfiguration genutzt werden?",
+          "Globale Konfiguration nutzen?",
+          MessageBoxButton.YesNo,
+          MessageBoxImage.Question,
+          MessageBoxResult.No);
+        if (result != MessageBoxResult.Yes)
+          return;
+      }
+
       _thisRace.RaceConfiguration = null;
     }
 
