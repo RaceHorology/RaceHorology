@@ -368,6 +368,43 @@ namespace RaceHorologyLibTest
     }
 
 
+    /// <summary>
+    /// The selector is created before the participants are added to the race (start number tab shown early);
+    /// UpdateGroups() picks up the participants and keeps the current group if it still exists
+    /// </summary>
+    [TestMethod]
+    public void StartNumberAssignment_ParticpantSelector_UpdateGroups()
+    {
+      TestDataGenerator tg = new TestDataGenerator();
+      tg.createCatsClassesGroups();
+      var race = tg.Model.GetRace(0);
+      var c2010 = tg.findClass("2M (2010)");
+      var c2011 = tg.findClass("2M (2011)");
+
+      ParticipantSelector ps = new ParticipantSelector(race, new StartNumberAssignment(), "Participant.Class");
+      int groupingChanged = 0;
+      ps.GroupingChanged += (s, e) => groupingChanged++;
+      Assert.AreEqual(0, ps.Group2Participant.Count);
+      Assert.IsNull(ps.CurrentGroup);
+
+      tg.createRaceParticipant(cla: c2010, cat: tg.findCat('M'));
+      tg.createRaceParticipant(cla: c2011, cat: tg.findCat('M'));
+      Assert.AreEqual(0, ps.Group2Participant.Count);
+
+      ps.UpdateGroups();
+      Assert.AreEqual(1, groupingChanged);
+      CollectionAssert.AreEquivalent(new object[] { c2010, c2011 }, ps.Group2Participant.Keys);
+      Assert.AreEqual(c2010, ps.CurrentGroup);
+
+      // The current group stays
+      Assert.IsTrue(ps.SwitchToNextGroup());
+      tg.createRaceParticipant(cla: c2011, cat: tg.findCat('M'));
+      ps.UpdateGroups();
+      Assert.AreEqual(c2011, ps.CurrentGroup);
+      Assert.AreEqual(2, ps.Group2Participant[c2011].Count);
+    }
+
+
     [TestMethod]
     public void StartNumberAssignment_ParticpantSelector3_AssignmentTest_100()
     {
