@@ -1674,12 +1674,59 @@ namespace RaceHorologyLibTest
       Assert.IsNull(r2.Runtime);
       Assert.IsFalse(r2.PenaltyApplied);
 
+      // Disqualified after a time has been measured: the time must not be used, no position
+      rr.SetRunTime(race.GetParticipant(2), TimeSpan.FromSeconds(50));
+      rr.SetResultCode(race.GetParticipant(2), RunResult.EResultCode.DIS);
+      Assert.AreEqual(RunResult.EResultCode.DIS, r2.ResultCode);
+      Assert.IsNull(r2.Runtime);
+      Assert.AreEqual(0U, r2.Position);
+
       // First valid time: Sollzeit 40 + 2 = 42
       rr.SetRunTime(race.GetParticipant(3), TimeSpan.FromSeconds(40));
       Assert.AreEqual(RunResult.EResultCode.Normal, r1.ResultCode);
       Assert.AreEqual(TimeSpan.FromSeconds(42), r1.Runtime);
       Assert.IsTrue(r1.PenaltyApplied);
       Assert.AreEqual(TimeSpan.FromSeconds(42), r2.Runtime);
+    }
+
+
+    /// <summary>
+    /// NaS set after a time has been measured: the stored time must not be used, neither for the
+    /// position nor for the reference time. NaS never gets a penalty time.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(PenaltyRaceRunResultViewProvider.EMode.BestPlusPercentage)]
+    [DataRow(PenaltyRaceRunResultViewProvider.EMode.BestPlusSeconds)]
+    [DataRow(PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds)]
+    public void PenaltyRaceRunResultViewProviderTest_NaSWithStoredTime(PenaltyRaceRunResultViewProvider.EMode mode)
+    {
+      TestDataGenerator tg = new TestDataGenerator();
+      tg.Model.SetCurrentRace(tg.Model.GetRace(0));
+      tg.Model.SetCurrentRaceRun(tg.Model.GetCurrentRace().GetRun(0));
+      Race race = tg.Model.GetCurrentRace();
+      RaceRun rr = tg.Model.GetCurrentRaceRun();
+
+      tg.createRaceParticipants(2);
+
+      RaceRunResultViewProvider vp = new PenaltyRaceRunResultViewProvider(mode, 10.0);
+      vp.Init(rr, tg.Model);
+
+      rr.SetRunTime(race.GetParticipant(1), TimeSpan.FromSeconds(50));
+      rr.SetRunTime(race.GetParticipant(2), TimeSpan.FromSeconds(52));
+      var r1 = System.Linq.Enumerable.First(vp.GetViewList(), r => r.StartNumber == 1U);
+      var r2 = System.Linq.Enumerable.First(vp.GetViewList(), r => r.StartNumber == 2U);
+      Assert.AreEqual(2U, r2.Position);
+
+      rr.SetResultCode(race.GetParticipant(2), RunResult.EResultCode.NaS);
+      Assert.AreEqual(RunResult.EResultCode.NaS, r2.ResultCode);
+      Assert.IsNull(r2.Runtime);
+      Assert.AreEqual(0U, r2.Position);
+      Assert.IsFalse(((PenaltyRunResultWithPosition)r2).PenaltyApplied);
+      // The measured time itself is still available
+      Assert.AreEqual(TimeSpan.FromSeconds(52), r2.RuntimeWOResultCode);
+
+      Assert.AreEqual(TimeSpan.FromSeconds(50), r1.Runtime);
+      Assert.AreEqual(1U, r1.Position);
     }
 
 

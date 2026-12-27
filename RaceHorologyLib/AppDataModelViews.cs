@@ -1561,7 +1561,7 @@ namespace RaceHorologyLib
     /** Override to return the cut off time or the original time */
     public override TimeSpan? GetRunTime(bool calculateIfNotStored = true, bool considerResultCode = true)
     {
-      TimeSpan? orgTime = base.GetRunTime(calculateIfNotStored, false);
+      TimeSpan? orgTime = base.GetRunTime(calculateIfNotStored, considerResultCode);
       if (applyPenaltyByTime() || applyPenaltyByResultCode())
         return _cutOffTime;
       return orgTime;
