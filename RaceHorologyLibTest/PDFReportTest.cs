@@ -58,6 +58,7 @@ namespace RaceHorologyLibTest
       //
 
       System.Threading.Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+      System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Threading.SynchronizationContext());
     }
 
     private TestContext testContextInstance;
@@ -123,6 +124,36 @@ namespace RaceHorologyLibTest
         IPDFReport report = new DummyRaceReport(tg.Model.GetRace(0));
         Assert.IsTrue(TestUtilities.GenerateAndCompareAgainstPdf(TestContext, report, @"Base_RaceReport.pdf", 0));
       }
+    }
+
+    /// <summary>
+    /// The team result report must not crash if team scoring is not configured or no teams exist
+    /// </summary>
+    [TestMethod]
+    [DeploymentItem(@"resources\FreeSans.ttf", @"resources")]
+    [DeploymentItem(@"resources\FreeSansBold.ttf", @"resources")]
+    [DeploymentItem(@"resources\FreeSansOblique.ttf", @"resources")]
+    public void TeamRaceResultReport_WithoutTeams()
+    {
+      TestDataGenerator tg = new TestDataGenerator(testContextInstance.TestResultsDirectory);
+      Race race = tg.Model.GetRace(0);
+      var participants = tg.createRaceParticipants(2);
+      race.GetRun(0).SetRunTime(participants[0], TimeSpan.FromSeconds(10));
+
+      void generate()
+      {
+        var ms = new System.IO.MemoryStream();
+        new TeamRaceResultReport(race) { WithRaceHeader = false }.Generate(ms);
+        Assert.IsTrue(ms.ToArray().Length > 0);
+      }
+
+      Assert.IsNull(race.GetTeamResultsViewProvider());
+      generate();
+
+      var teamVP = new TeamRaceResultViewProvider(new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 3 });
+      teamVP.Init(race, tg.Model);
+      race.SetTeamResultsViewProvider(teamVP);
+      generate();
     }
 
     [TestMethod]

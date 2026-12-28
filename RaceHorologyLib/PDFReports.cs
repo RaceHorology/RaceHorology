@@ -1358,7 +1358,7 @@ namespace RaceHorologyLib
       var results = getView();
       var lr = results as System.Windows.Data.ListCollectionView;
       var row = -1;
-      if (results.Groups != null)
+      if (results?.Groups != null)
       {
         foreach (var group in results.Groups)
         {
@@ -1382,7 +1382,7 @@ namespace RaceHorologyLib
           breaks.Add(row);
         }
       }
-      else
+      else if (results != null)
       {
         int i = 0;
         foreach (var result in results.SourceCollection)
@@ -2233,7 +2233,10 @@ namespace RaceHorologyLib
         if (itemsToPrint.Count == 0)
           return table;
 
-        addSubHeaderToTable(table, string.Format("Anwendung der Penaltyzeit im {0}. Durchgang", rr.Run));
+        var heading = rvp.Mode == PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds
+          ? "Anwendung der Sollzeit im {0}. Durchgang"
+          : "Anwendung der Penaltyzeit im {0}. Durchgang";
+        addSubHeaderToTable(table, string.Format(heading, rr.Run));
 
         int i = 0;
         foreach (var item in itemsToPrint)
@@ -3527,7 +3530,8 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _race.GetTeamResultsViewProvider().GetView();
+      // No team scoring configured => no provider
+      return _race.GetTeamResultsViewProvider()?.GetView();
     }
 
 
@@ -3741,6 +3745,8 @@ namespace RaceHorologyLib
     protected override Table getResultsTable(List<int> breaks)
     {
       Table table = base.getResultsTable(breaks);
+      if (_race.GetTeamResultsViewProvider() == null)
+        addCommentLineToTable(table, "Keine Mannschaftswertung konfiguriert");
       return table;
     }
 
