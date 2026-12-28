@@ -1,6 +1,7 @@
 using RaceHorologyLib;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -50,15 +51,33 @@ namespace RaceHorology
     RaceConfiguration _raceConfiguration;
     Race.ERaceType? _raceType;
     RaceConfigurationPresets _raceConfigurationPresets;
+    private readonly TeamRaceResultConfig[] _storedTeamSettings = new TeamRaceResultConfig[3];
+    private readonly bool[] _teamSettingsActivated = new bool[3];
+    private bool _loadingTeamSettings;
 
 
     public RaceConfigurationUC()
     {
       InitializeComponent();
+      txtValueF.TextChanged += (sender, e) => updateTeamRacePointsFactor();
+      chkTeam.Checked += ChkTeam_CheckChanged;
+      chkTeam2.Checked += ChkTeam_CheckChanged;
+      chkTeam3.Checked += ChkTeam_CheckChanged;
+      chkTeam.Unchecked += ChkTeam_CheckChanged;
+      chkTeam2.Unchecked += ChkTeam_CheckChanged;
+      chkTeam3.Unchecked += ChkTeam_CheckChanged;
+    }
+
+    private void updateTeamRacePointsFactor()
+    {
+      double.TryParse(txtValueF.Text, out double factor);
+      ucTeam.SetRacePointsFactor(factor);
+      ucTeam2.SetRacePointsFactor(factor);
+      ucTeam3.SetRacePointsFactor(factor);
     }
 
 
-    public void Init(RaceConfiguration raceConfig, Race.ERaceType? raceType)
+    public void Init(RaceConfiguration raceConfig, Race.ERaceType? raceType, Race configuredRace = null)
     {
       // ApplicationFolder + raceconfigpresets
       _raceConfigurationPresets = new RaceConfigurationPresets(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location), @"raceconfigpresets"));
@@ -111,8 +130,6 @@ namespace RaceHorology
       cmbConfigStartlist2.Items.Add(new ViewCBItem { Text = "Summe aller vorherigen Läufe", Value = StartlistViewConfig.Run2_Cumulative, ParamsUC = () => new StartlistPreviousRunParamsUC() });
       cmbConfigStartlist2.Items.Add(new ViewCBItem { Text = "Bester Lauf aller vorherigen Läufe", Value = StartlistViewConfig.Run2_BestRun, ParamsUC = () => new StartlistPreviousRunParamsUC() });
 
-      chkTeam.Checked += ChkTeam_CheckChanged;
-      chkTeam.Unchecked += ChkTeam_CheckChanged;
 
       ResetConfigurationSelectionUI(_raceConfiguration);
     }
@@ -120,6 +137,14 @@ namespace RaceHorology
     private void ChkTeam_CheckChanged(object sender, RoutedEventArgs e)
     {
       ucTeam.IsEnabled = chkTeam.IsChecked == true;
+      ucTeam2.IsEnabled = chkTeam2.IsChecked == true;
+      ucTeam3.IsEnabled = chkTeam3.IsChecked == true;
+      if (!_loadingTeamSettings)
+      {
+        if (chkTeam.IsChecked == true) _teamSettingsActivated[0] = true;
+        if (chkTeam2.IsChecked == true) _teamSettingsActivated[1] = true;
+        if (chkTeam3.IsChecked == true) _teamSettingsActivated[2] = true;
+      }
     }
 
     private void CmbTemplate_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -188,7 +213,7 @@ namespace RaceHorology
       {
         cmbTemplate.Items.Add(new CBItem { Text = config.Value?.Name, Value = config.Key });
         if (_raceConfiguration?.Name == config.Value?.Name
-          && RaceConfigurationCompare.MainConfig(_raceConfiguration, config.Value))
+          && RaceConfigurationCompare.MainConfig(_raceConfiguration, config.Value, compareValueF: false))
           usedConfig = config.Key;
       }
 
@@ -229,8 +254,21 @@ namespace RaceHorology
       chkConfigFieldsPoints.IsChecked = cfg.ActiveFields.Contains("Points");
       chkConfigFieldsPercentage.IsChecked = cfg.ActiveFields.Contains("Percentage");
 
-      chkTeam.IsChecked = cfg.TeamRaceResultConfig != null;
-      ucTeam.SetConfig(cfg.TeamRaceResultConfig);
+      _loadingTeamSettings = true;
+      try
+      {
+        var checks = new[] { chkTeam, chkTeam2, chkTeam3 };
+        var editors = new[] { ucTeam, ucTeam2, ucTeam3 };
+        for (int i = 0; i < 3; i++)
+        {
+          _storedTeamSettings[i] = cfg.GetStoredTeamRaceResultConfig(i + 1)?.Copy();
+          _teamSettingsActivated[i] = cfg.GetTeamRaceResultConfig(i + 1) != null;
+          editors[i].SetConfig(_storedTeamSettings[i]);
+          checks[i].IsChecked = _teamSettingsActivated[i];
+        }
+        ChkTeam_CheckChanged(null, null);
+      }
+      finally { _loadingTeamSettings = false; }
 
       updateConfigHints();
 
@@ -290,7 +328,15 @@ namespace RaceHorology
       try { cfg.MinimumPenalty = double.Parse(txtMinPenalty.Text); } catch (Exception) { }
       try { cfg.ValueCutOff = double.Parse(txtValueCutOff.Text); } catch (Exception) { }
 
-      cfg.TeamRaceResultConfig = chkTeam.IsChecked == true ? ucTeam.GetConfig() : null;
+      var teamChecks = new[] { chkTeam, chkTeam2, chkTeam3 };
+      var teamEditors = new[] { ucTeam, ucTeam2, ucTeam3 };
+      for (int i = 0; i < 3; i++)
+      {
+        bool enabled = teamChecks[i].IsChecked == true;
+        // An untouched disabled slot must not be overwritten by editor defaults.
+        var settings = enabled || _teamSettingsActivated[i] ? teamEditors[i].GetConfig() : _storedTeamSettings[i];
+        cfg.SetTeamStandingEnabled(i + 1, enabled, settings);
+      }
 
       void enableField(List<string> fieldList, string field, bool? enabled)
       {
@@ -340,6 +386,21 @@ namespace RaceHorology
       refreshConfigPresetsUI();
     }
 
+    public bool CanSaveTeamConfiguration(RaceConfiguration cfg)
+    {
+      if (Enumerable.Range(1, 3).Any(i => cfg.GetTeamRaceResultConfig(i)?.Modus == PointOrTime.RacePoints))
+      {
+        var reason = RaceConfigurationValidator.RacePointsUnavailableReason(cfg.ValueF);
+        if (reason != null)
+        {
+          MessageBox.Show(reason, "Rennpunktewertung");
+          txtValueF.Focus();
+          return false;
+        }
+      }
+      return true;
+    }
+
     private void cmbConfigHintsRelevant_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
       updateConfigHints();
@@ -354,7 +415,7 @@ namespace RaceHorology
       if (_raceConfigurationPresets == null)
         return;
 
-      var hints = RaceConfigurationValidator.Validate(GetConfig());
+      var hints = RaceConfigurationValidator.Validate(GetConfig(), includeTeamRules: false);
       txtConfigHints.Text = string.Join(Environment.NewLine, hints);
       txtConfigHints.Visibility = hints.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

@@ -6,16 +6,8 @@
              xmlns:local="clr-namespace:RaceHorology"
              mc:Ignorable="d" 
              d:DesignHeight="50" d:DesignWidth="500">
-  <Grid VerticalAlignment="Center">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="Auto"/>
-      <ColumnDefinition Width="Auto"/>
-    </Grid.ColumnDefinitions>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
-    </Grid.RowDefinitions>
-
-    <CheckBox Content="Drucke Teilnehmer, die nicht zum Teamergebnis beitragen" x:Name="chkPrintNonConsideredTeamParticipants" Grid.Row="0" Grid.Column="0" Margin="5" />
-  </Grid>
+  <WrapPanel VerticalAlignment="Center">
+    <CheckBox x:Name="chkPrintNonConsideredTeamParticipants" Content="Mit nicht gewerteten Teilnehmern" Margin="5"/>
+    <CheckBox x:Name="cbWithRaceHeader" Content="Mit Rennkopf" Margin="5"/>
+  </WrapPanel>
 </UserControl>

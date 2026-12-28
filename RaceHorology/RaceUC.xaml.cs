@@ -117,7 +117,7 @@ namespace RaceHorology
     {
       _thisRace.PropertyChanged += thisRace_PropertyChanged;
 
-      ucRaceConfig.Init(_thisRace.RaceConfiguration, _thisRace.RaceType);
+      ucRaceConfig.Init(_thisRace.RaceConfiguration, _thisRace.RaceType, _thisRace);
 
       ucRaceConfigSaveOrReset.Init(
         "Konfigurationsänderungen",
@@ -138,9 +138,9 @@ namespace RaceHorology
 
     private void configuration_SaveChanges()
     {
-      RaceConfiguration cfg = new RaceConfiguration();
-
-      _thisRace.RaceConfiguration = ucRaceConfig.GetConfig();
+      var cfg = ucRaceConfig.GetConfig();
+      if (ucRaceConfig.CanSaveTeamConfiguration(cfg))
+        _thisRace.RaceConfiguration = cfg;
 
     }
 
@@ -173,7 +173,7 @@ namespace RaceHorology
       ViewConfigurator viewConfigurator = new ViewConfigurator(_thisRace);
       viewConfigurator.ConfigureRace(_thisRace);
 
-      ucRaceConfig.Init(_thisRace.RaceConfiguration, _thisRace.RaceType);
+      ucRaceConfig.Init(_thisRace.RaceConfiguration, _thisRace.RaceType, _thisRace);
 
       imgTabHeaderConfiguration.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(
         _thisRace.IsRaceConfigurationLocal ? "/Icons/icons8-umkreist-l-50.png" : "/Icons/icons8-umkreist-g-50.png",
@@ -182,6 +182,7 @@ namespace RaceHorology
       // Reset UI
       ConnectUiToRaceRun(_currentRaceRun);
       ucRaceLists.UpdateAll();
+      ucReports.Init(_thisRace);
     }
 
     #endregion
@@ -225,7 +226,7 @@ namespace RaceHorology
         {
           Database importDB = new Database();
           importDB.Connect(openFileDialog.FileName);
-          AppDataModel importModel = new AppDataModel(importDB);
+          AppDataModel importModel = new AppDataModel(importDB, syncDsvTeamFlag: false);
 
           if (importModel.GetRaces().Count() > 0)
           {

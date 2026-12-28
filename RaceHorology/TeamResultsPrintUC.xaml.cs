@@ -16,8 +16,11 @@ namespace RaceHorology
 
     public void HandleReportGenerator(IPDFReport reportGenerator)
     {
-      var certificates = reportGenerator as TeamRaceResultReport;
-      chkPrintNonConsideredTeamParticipants.IsChecked = certificates.PrintNonConsideredTeamParticipants;
+      if (reportGenerator is TeamRaceResultReport teamReport)
+      {
+        chkPrintNonConsideredTeamParticipants.IsChecked = teamReport.PrintNonConsideredTeamParticipants;
+        cbWithRaceHeader.IsChecked = teamReport.WithRaceHeader;
+      }
     }
     public void Apply(IPDFReport reportGenerator)
     {
@@ -27,6 +30,7 @@ namespace RaceHorology
         try
         {
           teamReport.PrintNonConsideredTeamParticipants = chkPrintNonConsideredTeamParticipants.IsChecked == true;
+          teamReport.WithRaceHeader = cbWithRaceHeader.IsChecked == true;
         }
         catch (Exception)
         {

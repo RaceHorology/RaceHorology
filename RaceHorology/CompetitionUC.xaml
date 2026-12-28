@@ -33,7 +33,7 @@
               <Label Content="Globale Konfiguration" Padding="0" Margin="0" />
             </TabItem.Header>
 
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False" PanningMode="VerticalFirst">
               <Grid>
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto" />
@@ -44,7 +44,7 @@
                 </Grid.ColumnDefinitions>
 
                 <local:RaceConfigurationUC x:Name="ucRaceConfig" />
-                <local:SaveOrResetUC x:Name="ucRaceConfigSaveOrReset" Grid.Row="1" Grid.Column="1" Margin="5,25,0,0" />
+                <local:SaveOrResetUC x:Name="ucRaceConfigSaveOrReset" Grid.Row="1" Grid.Column="0" Margin="5,25,0,0" />
               </Grid>
             </ScrollViewer>
           </TabItem>
@@ -127,7 +127,7 @@
                     </DataGridComboBoxColumn.EditingElementStyle>
                   </DataGridComboBoxColumn>
                   <DataGridTextColumn Header="Gruppe" Binding="{Binding Group, Mode=OneWay}"/>
-                  <DataGridComboBoxColumn Header="Mannschaft" 
+                  <DataGridComboBoxColumn x:Name="colTeam1" Header="Mannschaft"
                                 TextBinding="{Binding Team, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                                 >
                     <DataGridComboBoxColumn.ElementStyle>
@@ -139,6 +139,40 @@
                     <DataGridComboBoxColumn.EditingElementStyle>
                       <Style TargetType="ComboBox">
                         <Setter Property="ItemsSource" Value="{Binding Path=Teams, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+                        <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+                        <Setter Property="IsEditable" Value="True"/>
+                      </Style>
+                    </DataGridComboBoxColumn.EditingElementStyle>
+                  </DataGridComboBoxColumn>
+                  <DataGridComboBoxColumn x:Name="colTeam2" Header="Mannschaft 2"
+                                TextBinding="{Binding Team2, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                >
+                    <DataGridComboBoxColumn.ElementStyle>
+                      <Style TargetType="ComboBox">
+                        <Setter Property="ItemsSource" Value="{Binding Path=Teams2, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+                        <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+                      </Style>
+                    </DataGridComboBoxColumn.ElementStyle>
+                    <DataGridComboBoxColumn.EditingElementStyle>
+                      <Style TargetType="ComboBox">
+                        <Setter Property="ItemsSource" Value="{Binding Path=Teams2, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+                        <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+                        <Setter Property="IsEditable" Value="True"/>
+                      </Style>
+                    </DataGridComboBoxColumn.EditingElementStyle>
+                  </DataGridComboBoxColumn>
+                  <DataGridComboBoxColumn x:Name="colTeam3" Header="Mannschaft 3"
+                                TextBinding="{Binding Team3, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                >
+                    <DataGridComboBoxColumn.ElementStyle>
+                      <Style TargetType="ComboBox">
+                        <Setter Property="ItemsSource" Value="{Binding Path=Teams3, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+                        <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+                      </Style>
+                    </DataGridComboBoxColumn.ElementStyle>
+                    <DataGridComboBoxColumn.EditingElementStyle>
+                      <Style TargetType="ComboBox">
+                        <Setter Property="ItemsSource" Value="{Binding Path=Teams3, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
                         <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
                         <Setter Property="IsEditable" Value="True"/>
                       </Style>
@@ -174,12 +208,15 @@
 
               <TabControl Grid.Row="1" Grid.Column="2" Grid.RowSpan="2" >
                 <TabItem Header="Teilnehmer ändern" >
+                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                   <Grid Grid.Row="1" Grid.Column="2" Grid.RowSpan="2" x:Name="gridParticpant" >
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="Auto"/>
                       <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
                       <RowDefinition Height="Auto"/>
                       <RowDefinition Height="Auto"/>
                       <RowDefinition Height="Auto"/>
@@ -232,18 +269,19 @@
                       <Button x:Name="btnResetClass" Content="Zurücksetzen" Padding="5" Margin="5" Width="Auto" Grid.Column="1" Click="btnResetClass_Click"/>
                     </Grid>
 
-                    <Label Content="Manschaft:" Grid.Row="9" Grid.Column="0"/>
-                    <ComboBox x:Name="cmbTeam" Grid.Row="9" Grid.Column="1" Margin="5" 
-                            ItemsSource="{Binding Path=Teams, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"/>
+                    <Label x:Name="lblTeam1" Content="Mannschaft 1:" Grid.Row="9" Grid.Column="0"/>
+                    <ComboBox x:Name="cmbTeam" Grid.Row="9" Grid.Column="1" Margin="5" DisplayMemberPath="Label"/>
+                    <Label x:Name="lblTeam2" Content="Mannschaft 2:" Grid.Row="10" Grid.Column="0"/>
+                    <ComboBox x:Name="cmbTeam2" Grid.Row="10" Grid.Column="1" Margin="5" DisplayMemberPath="Label"/>
+                    <Label x:Name="lblTeam3" Content="Mannschaft 3:" Grid.Row="11" Grid.Column="0"/>
+                    <ComboBox x:Name="cmbTeam3" Grid.Row="11" Grid.Column="1" Margin="5" DisplayMemberPath="Label"/>
 
-                    <Label Content="Rennen:" Grid.Row="11" Grid.Column="0"/>
-                    <StackPanel x:Name="spRaces" Grid.Row="11" Grid.Column="1" Margin="5">
-                      <!-- Checboxes will be here -->
-                    </StackPanel>
-
-                    <local:SaveOrResetUC x:Name="ucSaveOrReset" Grid.Row="12" Grid.Column="1" />
+                    <Label Content="Rennen:" Grid.Row="12" Grid.Column="0"/>
+                    <StackPanel x:Name="spRaces" Grid.Row="12" Grid.Column="1" Margin="5"/>
+                    <local:SaveOrResetUC x:Name="ucSaveOrReset" Grid.Row="13" Grid.ColumnSpan="2" VerticalAlignment="Top"/>
 
                   </Grid>
+                  </ScrollViewer>
                 </TabItem>
 
                 <TabItem Header="DSV Liste">
@@ -283,7 +321,7 @@
           </TabItem>
           <TabItem>
             <TabItem.Header>
-              <Label Content="Teams" Padding="0" Margin="0"  />
+              <Label Content="Mannschaften" Padding="0" Margin="0"  />
             </TabItem.Header>
 
             <local:TeamsUC x:Name="ucTeams" Grid.Row="11" Grid.Column="0" Grid.ColumnSpan="2"/>

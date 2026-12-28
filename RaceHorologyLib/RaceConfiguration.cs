@@ -87,6 +87,61 @@ namespace RaceHorologyLib
     public Dictionary<Race.ERaceType, PointCalcParams> PointCalcParamTemplate;
 
     public TeamRaceResultConfig TeamRaceResultConfig;
+    public TeamRaceResultConfig TeamRaceResultConfig2;
+    public TeamRaceResultConfig TeamRaceResultConfig3;
+
+    // Keep active configs null for disabled standings, as expected by existing providers,
+    // reports, importers and DSVAlpin. Store the last settings separately.
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public TeamRaceResultConfig InactiveTeamRaceResultConfig;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public TeamRaceResultConfig InactiveTeamRaceResultConfig2;
+    [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+    public TeamRaceResultConfig InactiveTeamRaceResultConfig3;
+
+    private TeamRaceResultConfig GetInactiveTeamRaceResultConfig(int slot)
+    {
+      switch (slot)
+      {
+        case 1: return InactiveTeamRaceResultConfig;
+        case 2: return InactiveTeamRaceResultConfig2;
+        case 3: return InactiveTeamRaceResultConfig3;
+        default: throw new ArgumentOutOfRangeException(nameof(slot));
+      }
+    }
+
+    public TeamRaceResultConfig GetStoredTeamRaceResultConfig(int slot)
+      => GetTeamRaceResultConfig(slot) ?? GetInactiveTeamRaceResultConfig(slot);
+
+    public void SetTeamStandingEnabled(int slot, bool enabled, TeamRaceResultConfig settings = null)
+    {
+      var saved = settings ?? GetStoredTeamRaceResultConfig(slot);
+      if (enabled && saved == null)
+        saved = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMin = 3, NumberOfMembersMax = 3 };
+      var active = enabled ? saved?.Copy() : null;
+      var inactive = enabled ? null : saved?.Copy();
+      switch (slot)
+      {
+        case 1: TeamRaceResultConfig = active; InactiveTeamRaceResultConfig = inactive; break;
+        case 2: TeamRaceResultConfig2 = active; InactiveTeamRaceResultConfig2 = inactive; break;
+        case 3: TeamRaceResultConfig3 = active; InactiveTeamRaceResultConfig3 = inactive; break;
+        default: throw new ArgumentOutOfRangeException(nameof(slot));
+      }
+    }
+
+    public string GetTeamStandingLabel(int slot)
+    {
+      var cfg = GetTeamRaceResultConfig(slot);
+      if (cfg == null) return "Wertung " + slot;
+      var name = cfg.DisplayTitle;
+      bool duplicate = Enumerable.Range(1, 3).Any(i => i != slot &&
+        string.Equals(GetTeamRaceResultConfig(i)?.DisplayTitle, name, global::System.StringComparison.CurrentCultureIgnoreCase));
+      return duplicate ? $"{name} ({slot})" : name;
+    }
+    public TeamRaceResultConfig GetTeamRaceResultConfig(int slot)
+    {
+      switch (slot) { case 1: return TeamRaceResultConfig; case 2: return TeamRaceResultConfig2; case 3: return TeamRaceResultConfig3; default: throw new ArgumentOutOfRangeException(nameof(slot)); }
+    }
 
     public double ValueF;
     public double ValueA;
@@ -124,6 +179,12 @@ namespace RaceHorologyLib
 
       LivetimingParams = src.LivetimingParams.Copy<Dictionary<string, string>>();
 
+      TeamRaceResultConfig = src.TeamRaceResultConfig?.Copy();
+      TeamRaceResultConfig2 = src.TeamRaceResultConfig2?.Copy();
+      TeamRaceResultConfig3 = src.TeamRaceResultConfig3?.Copy();
+      InactiveTeamRaceResultConfig = src.InactiveTeamRaceResultConfig?.Copy();
+      InactiveTeamRaceResultConfig2 = src.InactiveTeamRaceResultConfig2?.Copy();
+      InactiveTeamRaceResultConfig3 = src.InactiveTeamRaceResultConfig3?.Copy();
       ValueF = src.ValueF;
       ValueA = src.ValueA;
       ValueCutOff = src.ValueCutOff;
@@ -137,6 +198,9 @@ namespace RaceHorologyLib
     {
       RaceConfiguration mergedConfig = new RaceConfiguration(baseConfig);
 
+      for (int slot = 1; slot <= 3; slot++)
+        mergedConfig.SetTeamStandingEnabled(slot, newConfig.GetTeamRaceResultConfig(slot) != null,
+          newConfig.GetStoredTeamRaceResultConfig(slot));
       mergedConfig.Name = newConfig.Name;
       mergedConfig.Runs = newConfig.Runs;
       mergedConfig.DefaultGrouping = newConfig.DefaultGrouping;
@@ -171,10 +235,21 @@ namespace RaceHorologyLib
 
   public static class RaceConfigurationCompare
   {
-    public static bool MainConfig(RaceConfiguration config1, RaceConfiguration config2)
+    private static bool sameStoredConfig(TeamRaceResultConfig a, TeamRaceResultConfig b)
+      => a == null || b == null ? a == b :
+        Newtonsoft.Json.Linq.JToken.DeepEquals(Newtonsoft.Json.Linq.JToken.FromObject(a), Newtonsoft.Json.Linq.JToken.FromObject(b));
+
+    public static bool MainConfig(RaceConfiguration config1, RaceConfiguration config2, bool compareValueF = true)
     {
       bool res = true;
 
+      res &= TeamRaceResultConfig.AreEqual(config1.TeamRaceResultConfig, config2.TeamRaceResultConfig);
+      res &= TeamRaceResultConfig.AreEqual(config1.TeamRaceResultConfig2, config2.TeamRaceResultConfig2);
+      res &= TeamRaceResultConfig.AreEqual(config1.TeamRaceResultConfig3, config2.TeamRaceResultConfig3);
+      // A disabled standing is still part of the persisted configuration.
+      res &= sameStoredConfig(config1.InactiveTeamRaceResultConfig, config2.InactiveTeamRaceResultConfig);
+      res &= sameStoredConfig(config1.InactiveTeamRaceResultConfig2, config2.InactiveTeamRaceResultConfig2);
+      res &= sameStoredConfig(config1.InactiveTeamRaceResultConfig3, config2.InactiveTeamRaceResultConfig3);
       res &= config1.Runs == config2.Runs;
 
       res &= config1.DefaultGrouping == config2.DefaultGrouping;
@@ -183,6 +258,7 @@ namespace RaceHorologyLib
       res &= !config2.ActiveFields.Except(config1.ActiveFields).Any();
 
       res &= config1.RaceResultView == config2.RaceResultView;
+      if (compareValueF) res &= config1.ValueF.Equals(config2.ValueF);
 
       res &= config1.RaceResultView_PenaltyRuleMode == config2.RaceResultView_PenaltyRuleMode;
       res &= config1.RaceResultView_PenaltyRuleCutOffValue == config2.RaceResultView_PenaltyRuleCutOffValue;
@@ -228,12 +304,24 @@ namespace RaceHorologyLib
     /// <summary>
     /// Returns the hints for all violated rules (empty if the configuration is fine)
     /// </summary>
-    public static List<string> Validate(RaceConfiguration cfg)
+    public static string RacePointsUnavailableReason(double valueF)
+      => valueF > 0 && !double.IsInfinity(valueF) ? null : "Für Mannschafts-Rennpunkte einen gültigen positiven F-Wert eintragen.";
+
+    public static List<string> Validate(RaceConfiguration cfg, bool includeTeamRules = true)
     {
       if (cfg == null)
         return new List<string>();
 
-      return _rules.Where(r => r.IsViolated(cfg)).Select(r => r.Message).ToList();
+      var messages = _rules.Where(r => r.IsViolated(cfg)).Select(r => r.Message).ToList();
+      if (!includeTeamRules) return messages;
+      for (int slot = 1; slot <= 3; slot++)
+      {
+        var team = cfg.GetTeamRaceResultConfig(slot);
+        if (team?.Modus == PointOrTime.RacePoints &&
+          RacePointsUnavailableReason(cfg.ValueF) != null)
+          messages.Add($"Wertung {slot}: " + RacePointsUnavailableReason(cfg.ValueF));
+      }
+      return messages;
     }
   }
 

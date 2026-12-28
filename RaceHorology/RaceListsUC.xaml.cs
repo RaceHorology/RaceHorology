@@ -35,6 +35,7 @@
 
 using RaceHorologyLib;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
@@ -240,8 +241,7 @@ namespace RaceHorology
     {
       RaceResultViewProvider vp = _thisRace.GetResultViewProvider();
 
-      UiUtilities.FillGrouping(cmbTotalResultGrouping, vp.ActiveGrouping, _thisRace.RaceConfiguration.ActiveFields);
-      cmbTotalResultGrouping.Items.Add(new CBItem { Text = "Mannschafts-Gruppe", Value = "Team.Group" });
+      cmbTeamStanding.Items.Clear();
 
 
       cmbTotalResult.Items.Clear();
@@ -250,8 +250,17 @@ namespace RaceHorology
       cmbTotalResult.Items.Add(new CBItem { Text = "Rennergebnis", Value = new CBObjectTotalResults { Type = "raceresults" } });
       cmbTotalResult.SelectedIndex = cmbTotalResult.Items.Count - 1;
 
-      if (_thisRace.GetTeamResultsViewProvider() != null)
-        cmbTotalResult.Items.Add(new CBItem { Text = "Mannschaftswertung", Value = new CBObjectTotalResults { Type = "teamresults" } });
+      for (int slot = 1; slot <= 3; slot++)
+      {
+        var config = _thisRace.RaceConfiguration.GetTeamRaceResultConfig(slot);
+        if (_thisRace.GetTeamResultsViewProvider(slot) != null && config != null)
+          cmbTeamStanding.Items.Add(new CBItem { Text = _thisRace.RaceConfiguration.GetTeamStandingLabel(slot), Value = slot });
+      }
+      if (cmbTeamStanding.Items.Count > 0)
+      {
+        cmbTeamStanding.SelectedIndex = 0;
+        cmbTotalResult.Items.Add(new CBItem { Text = "Mannschaftswertungen", Value = new CBObjectTotalResults { Type = "teamresults" } });
+      }
     }
 
 
@@ -268,6 +277,7 @@ namespace RaceHorology
     {
       public string Type;
       public RaceRun RaceRun;
+      public int TeamSlot = 1;
     }
 
     ViewProvider _viewProvider = null;
@@ -295,9 +305,41 @@ namespace RaceHorology
     }
 
 
+    private bool _updatingGrouping;
+    private void refreshGrouping()
+    {
+      _updatingGrouping = true;
+      try
+      {
+        var team = _viewProvider as TeamRaceResultViewProvider;
+        string selected = team != null ? team.TeamGrouping : _viewProvider?.ActiveGrouping;
+        UiUtilities.FillGrouping(cmbTotalResultGrouping, null, team != null ? null : _thisRace.RaceConfiguration.ActiveFields);
+        if (team != null)
+        {
+          cmbTotalResultGrouping.Items.Remove(cmbTotalResultGrouping.Items.OfType<CBItem>().First(i => Equals(i.Value, "Participant.Club")));
+          ((CBItem)cmbTotalResultGrouping.Items[0]).Text = "Ohne Unterteilung";
+        }
+        if (_thisRace.GetDataModel().GetTeamGroups(team?.Slot ?? 1).Count > 0)
+          cmbTotalResultGrouping.Items.Add(new CBItem { Text = "Mannschaftsgruppe", Value = team != null ? "Team.Group" : "Participant.TeamGroup" });
+        cmbTotalResultGrouping.SelectCBItem(selected);
+        if (cmbTotalResultGrouping.SelectedIndex < 0) cmbTotalResultGrouping.SelectedIndex = 0;
+        if (cmbTotalResultGrouping.SelectedValue is CBItem chosen)
+          _viewProvider?.ChangeGrouping(chosen.Value as string);
+        cmbTotalResultGrouping.IsEnabled = _viewProvider != null;
+      }
+      finally { _updatingGrouping = false; }
+    }
+
+    private void CmbTeamStanding_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      if (cmbTotalResult.SelectedValue is CBItem selected && (selected.Value as CBObjectTotalResults)?.Type == "teamresults"
+        && cmbTeamStanding.SelectedValue is CBItem standing && standing.Value is int slot)
+        displayView(_thisRace.GetTeamResultsViewProvider(slot));
+    }
+
     private void CmbTotalResultGrouping_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-      if (cmbTotalResultGrouping.SelectedValue is CBItem grouping)
+      if (!_updatingGrouping && cmbTotalResultGrouping.SelectedValue is CBItem grouping)
         _viewProvider?.ChangeGrouping((string)grouping.Value);
     }
 
@@ -307,6 +349,7 @@ namespace RaceHorology
       if (cmbTotalResult.SelectedValue is CBItem selected)
       {
         CBObjectTotalResults selObj = selected.Value as CBObjectTotalResults;
+        cmbTeamStanding.Visibility = selObj?.Type == "teamresults" ? Visibility.Visible : Visibility.Collapsed;
         if (selObj == null) // Fallback
           displayView(_thisRace.GetResultViewProvider());
         else if (selObj.Type == "participants")
@@ -317,8 +360,8 @@ namespace RaceHorology
           displayView(selObj.RaceRun.GetResultViewProvider());
         else if (selObj.Type == "startlist_run")
           displayView(selObj.RaceRun.GetStartListProvider());
-        else if (selObj.Type == "teamresults")
-          displayView(_thisRace.GetTeamResultsViewProvider());
+        else if (selObj.Type == "teamresults" && cmbTeamStanding.SelectedValue is CBItem standing && standing.Value is int slot)
+          displayView(_thisRace.GetTeamResultsViewProvider(slot));
 
         configureExport(selected);
       }
@@ -524,6 +567,7 @@ namespace RaceHorology
       dgView.Columns.Add(createColumnPoints("Points", "Points"));
 
       dgView.ItemsSource = _thisRace.GetParticipants();
+      refreshGrouping();
 
       setWarningLabelHandler(new RaceWarningLabelHandler(_thisRace, lblWarning));
     }
@@ -582,7 +626,7 @@ namespace RaceHorology
         setWarningLabelHandler(new RaceCompletedWarningLabelHandler(_thisRace, lblWarning));
       }
       // Team Results
-      else if (_viewProvider is TeamRaceResultViewProvider)
+      else if (_viewProvider is TeamRaceResultViewProvider teamProvider)
       {
         dgView.Columns.Add(createColumn("StartNumber", "Participant.StartNumber", "StNr"));
         dgView.Columns.Add(createColumn("Name", "Name", "Name"));
@@ -592,15 +636,37 @@ namespace RaceHorology
         dgView.Columns.Add(createColumn("Club", "Participant.Club", "Verein"));
         dgView.Columns.Add(createColumn("Nation", "Participant.Nation", "Nat."));
 
-        dgView.Columns.Add(createColumnCheckbox("Consider", "Consider", "In Wertung"));
+        var included = createColumnCheckbox("Consider", "Consider", "Ausgewählt");
+        included.IsReadOnly = true;
+        included.Binding = new Binding("Consider") { Mode = BindingMode.OneWay };
+        dgView.Columns.Add(included);
+        var manual = createColumnCheckbox("ConsiderOverride", "ConsiderOverride", "Manuell (leer = Auto)");
+        manual.IsThreeState = true;
+        dgView.Columns.Add(manual);
+        dgView.Columns.Add(createColumn("SelectionStatus", "SelectionStatus", "Wertungsstatus"));
         dgView.Columns.Add(createColumn("Team", "Team", "Team"));
         dgView.Columns.Add(createColumn("TeamGroup", "Team.Group", "Team"));
 
-        dgView.Columns.Add(createColumnTime("Zeit", "Runtime", "ResultCode"));
-        dgView.Columns.Add(createColumnDiff("Diff", "DiffToFirst"));
-        dgView.Columns.Add(createColumn("Points", "Points", "Punkte"));
+        dgView.Columns.Add(createColumnTime("Zeit", teamProvider.Config.Modus == PointOrTime.Deficit ? "ActualTime" : "Runtime", "ResultCode"));
+        if (teamProvider.Config.IsTimeMode)
+        {
+          if (teamProvider.Config.Modus == PointOrTime.Deficit)
+            dgView.Columns.Add(createColumnTime("Rückstand", "ScoringTime", "ResultCode"));
+          dgView.Columns.Add(createColumnDiff("Diff", "DiffToFirst"));
+        }
+        else
+        {
+          if (teamProvider.Config.Modus == PointOrTime.PlacementPointsPerRun)
+          {
+            foreach (var run in _thisRace.GetRuns())
+              dgView.Columns.Add(createColumn("TeamRunPoints" + run.Run, $"RunPointCells[{run.Run}]", "Pkt. L" + run.Run));
+            // Team points are independent of the optional individual list-points field.
+            dgView.Columns.Add(createColumn("TeamPoints", "PointsDisplay", "Gesamt"));
+          }
+          else dgView.Columns.Add(createColumn("Points", "PointsDisplay", "Punkte"));
+        }
 
-        dgView.Columns.Add(createColumnAnmerkung());
+        dgView.Columns.Add(createColumn("DisqualText", "DisqualText", "Begründung"));
 
         setWarningLabelHandler(new RaceCompletedWarningLabelHandler(_thisRace, lblWarning));
       }
@@ -620,7 +686,7 @@ namespace RaceHorology
       }
 
       dgView.ItemsSource = _viewProvider.GetView();
-      cmbTotalResultGrouping.SelectCBItem(_viewProvider.ActiveGrouping);
+      refreshGrouping();
 
       UiUtilities.EnableOrDisableColumns(_thisRace, dgView);
       _gridColumnHandler = new DataGridColumnVisibilityContextMenu(dgView, "racelist");

@@ -5,45 +5,78 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:RaceHorology"
              mc:Ignorable="d" 
-             d:DesignHeight="250" d:DesignWidth="400">
-  <Grid>
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="Auto"/>
-      <ColumnDefinition Width="Auto"/>
-      <ColumnDefinition Width="Auto"/>
-      <ColumnDefinition Width="Auto"/>
-      <ColumnDefinition Width="*"/>
-    </Grid.ColumnDefinitions>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-    </Grid.RowDefinitions>
-
-    <Label x:Name="lblMode" Content="nach" Margin="5"/>
-    <ComboBox x:Name="cmbMode" HorizontalAlignment="Left" VerticalAlignment="Top" Grid.Column="1" Margin="5" Width="80" >
-      <ComboBoxItem Content="Zeit" />
-      <!--<ComboBoxItem Content="Punkte" />-->
-    </ComboBox>
-    <Label x:Name="lblTeamSize" Content="Teamgröße:" Grid.Column="2" Margin="20 5 5 5"/>
-    <ComboBox x:Name="cmbTeamSize" HorizontalAlignment="Left" VerticalAlignment="Top" Grid.Column="3" Margin="5" Width="80" />
-
-    <GroupBox x:Name="frame" Header="Strafe wenn nicht Mindestanzahl des anderen Geschlechts erreicht wird: " Grid.Row="1" Grid.ColumnSpan="5" Margin="5">
-      <Grid Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Margin="0 0 0 0">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto"/>
-          <ColumnDefinition Width="Auto"/>
-        </Grid.ColumnDefinitions>
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <Label x:Name="lblPenaltySex" Content="Mindestanzahl beider Geschlechter" Grid.Column="0" Grid.Row="0" Margin="5" />
-        <ComboBox x:Name="cmbPenaltySex" HorizontalAlignment="Left" VerticalAlignment="Top" Width="50" Grid.Column="3" Margin="5" />
-        <Label x:Name="lblPenaltyTime" Content="Sekunden"  Grid.Column="0" Grid.Row="1" Margin="5"/>
-        <TextBox x:Name="txtPenaltyTime" Width="50"  Grid.Column="1" Grid.Row="1" Margin="5" />
-      </Grid>
+             d:DesignHeight="250" d:DesignWidth="440" MaxWidth="440"
+             Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}, FallbackValue=440}">
+  <StackPanel Margin="5" MaxWidth="440" HorizontalAlignment="Left">
+    <StackPanel Margin="4">
+      <TextBlock Text="Bezeichnung der Wertung:"/>
+      <TextBox x:Name="txtTitle" Margin="0,3,0,0" MaxLength="100"/>
+    </StackPanel>
+    <WrapPanel x:Name="panelMainOptions" ItemWidth="205">
+      <StackPanel Margin="4">
+        <TextBlock Text="Wertung nach:"/>
+        <ComboBox x:Name="cmbMode" Margin="0,3,0,0"/>
+      </StackPanel>
+      <StackPanel x:Name="panelReferenceScope" Margin="4" Visibility="Collapsed">
+        <TextBlock x:Name="lblReferenceScope" Text="Bezugswertung:"/>
+        <ComboBox x:Name="cmbReferenceScope" Margin="0,3,0,0"/>
+      </StackPanel>
+      <StackPanel Margin="4">
+        <TextBlock Text="Bei Gleichstand:"/>
+        <ComboBox x:Name="cmbTieBreak" Margin="0,3,0,0"/>
+      </StackPanel>
+      <StackPanel Margin="4">
+        <TextBlock Text="Mindestzahl Läufer:"/>
+        <ComboBox x:Name="cmbMinSize" Margin="0,3,0,0"/>
+      </StackPanel>
+      <StackPanel Margin="4">
+        <TextBlock Text="Maximal gewertete Läufer:"/>
+        <ComboBox x:Name="cmbTeamSize" Margin="0,3,0,0"/>
+      </StackPanel>
+      <StackPanel Margin="4">
+        <TextBlock Text="Geschlechterregel:"/>
+        <ComboBox x:Name="cmbGenderMode" Margin="0,3,0,0"/>
+      </StackPanel>
+    </WrapPanel>
+    <GroupBox x:Name="boxQuota" Header="Gemischte Mannschaften" Margin="4">
+      <StackPanel>
+        <WrapPanel ItemWidth="190">
+        <StackPanel Margin="4">
+          <TextBlock Text="Mindestens je Geschlecht:" TextWrapping="Wrap"/>
+          <ComboBox x:Name="cmbPenaltySex" Margin="0,3,0,0"/>
+        </StackPanel>
+        <StackPanel Margin="4">
+          <TextBlock Text="Quote nicht erfüllt:"/>
+          <ComboBox x:Name="cmbQuotaFailure" Margin="0,3,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="panelPenaltyTime" Margin="4">
+          <TextBlock x:Name="lblPenaltyTime" Text="Strafsekunden (je Team):" TextWrapping="Wrap"/>
+          <TextBox x:Name="txtPenaltyTime" Margin="0,3,0,0"/>
+        </StackPanel>
+        </WrapPanel>
+        <TextBlock x:Name="txtQuotaHint" TextWrapping="Wrap" Margin="4"/>
+      </StackPanel>
     </GroupBox>
-
-  </Grid>
+    <GroupBox x:Name="boxPlacement" Header="Platzierungspunkte" Margin="4" Visibility="Collapsed">
+      <StackPanel Margin="4">
+        <WrapPanel x:Name="panelPlacementOptions" ItemWidth="185">
+          <StackPanel x:Name="panelRunSelection" Margin="4" Visibility="Collapsed">
+            <TextBlock Text="Mannschaftsauswahl:"/>
+            <ComboBox x:Name="cmbRunSelection" Margin="0,3,0,0"/>
+          </StackPanel>
+        </WrapPanel>
+        <TextBlock Text="Punkte je Rang in der Bezugswertung; weitere Ränge = 0 Punkte." TextWrapping="Wrap"/>
+        <DataGrid x:Name="dgPlacement" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                  MaxHeight="220" Margin="0,4" CanUserSortColumns="False">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Rang" Binding="{Binding Rank}" IsReadOnly="True" Width="*"/>
+            <DataGridTextColumn Header="Punkte" Binding="{Binding Value, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True, NotifyOnValidationError=True}" Width="*"/>
+          </DataGrid.Columns>
+        </DataGrid>
+        <WrapPanel><Button Content="Rang +" Click="addRank_Click" Padding="6,2" Margin="0,0,5,0"/>
+          <Button Content="Rang −" Click="removeRank_Click" Padding="6,2"/></WrapPanel>
+      </StackPanel>
+    </GroupBox>
+    <TextBlock x:Name="txtConfigHint" TextWrapping="Wrap" Foreground="DarkRed" Margin="4"/>
+  </StackPanel>
 </UserControl>

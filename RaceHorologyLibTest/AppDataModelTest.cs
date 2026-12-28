@@ -640,6 +640,146 @@ namespace RaceHorologyLibTest
     }
 
 
+    [TestMethod]
+    public void ClubTeams_AssignmentAndRepeat()
+    {
+      var dm = new AppDataModel(new DummyDataBase(".", false));
+      var group = new TeamGroup("1", "Gruppe", 1);
+      var existingTeam = new Team("1", group, "SC Nord", 3);
+      var manualTeam = new Team("2", null, "Gemischtes Team", 5);
+      dm.GetTeamGroups().Add(group);
+      dm.GetTeams().Add(existingTeam);
+      dm.GetTeams().Add(manualTeam);
+
+      var north = new Participant { Club = " sc NORD " };
+      var south1 = new Participant { Club = "SC Süd" };
+      var south2 = new Participant { Club = " sc süd " };
+      var manual = new Participant { Club = "SC Nord", Team = manualTeam };
+      var noClub = new Participant { Club = "  " };
+      var noClubWithTeam = new Participant { Team = manualTeam };
+      foreach (var p in new[] { north, south1, south2, manual, noClub, noClubWithTeam })
+        dm.GetParticipants().Add(p);
+
+      var first = ClubTeamAssignment.Apply(dm, false);
+      Assert.AreEqual(1, first.CreatedTeams);
+      Assert.AreEqual(3, first.AssignedParticipants);
+      Assert.AreEqual(1, first.KeptAssignments);
+      Assert.AreEqual(2, first.WithoutClub);
+      Assert.AreEqual(0, first.ReassignedParticipants);
+      Assert.AreEqual(3, dm.GetTeams().Count);
+      Assert.AreSame(existingTeam, north.Team);
+      Assert.AreSame(group, north.Team.Group);
+      Assert.AreSame(south1.Team, south2.Team);
+      Assert.AreEqual("SC Süd", south1.Team.Name);
+      Assert.IsNull(south1.Team.Group);
+      Assert.AreEqual(6U, south1.Team.SortPos);
+      Assert.AreSame(manualTeam, manual.Team);
+      Assert.IsNull(noClub.Team);
+      Assert.AreSame(manualTeam, noClubWithTeam.Team);
+      Assert.AreEqual(" sc NORD ", north.Club);
+
+      var late = new Participant { Club = "SC SÜD" };
+      dm.GetParticipants().Add(late);
+      var repeat = ClubTeamAssignment.Apply(dm, false);
+      Assert.AreEqual(0, repeat.CreatedTeams);
+      Assert.AreEqual(1, repeat.AssignedParticipants);
+      Assert.AreEqual(3, repeat.AlreadyAssigned);
+      Assert.AreSame(south1.Team, late.Team);
+
+      var overwrite = ClubTeamAssignment.Apply(dm, true);
+      Assert.AreEqual(0, overwrite.CreatedTeams);
+      Assert.AreEqual(1, overwrite.ReassignedParticipants);
+      Assert.AreSame(existingTeam, manual.Team);
+      Assert.AreSame(manualTeam, noClubWithTeam.Team);
+      Assert.AreEqual(3, dm.GetTeams().Count);
+      Assert.AreSame(manualTeam, dm.GetTeams()[1]);
+
+      var unchanged = ClubTeamAssignment.Apply(dm, true);
+      Assert.AreEqual(0, unchanged.CreatedTeams);
+      Assert.AreEqual(0, unchanged.AssignedParticipants);
+      Assert.AreEqual(0, unchanged.ReassignedParticipants);
+      Assert.AreEqual(5, unchanged.AlreadyAssigned);
+      dm.Close();
+    }
+
+
+    [TestMethod]
+    public void ClubTeams_AmbiguousNamesAndEmptyModel()
+    {
+      var dm = new AppDataModel(new DummyDataBase(".", false));
+      Assert.AreEqual(0, ClubTeamAssignment.Apply(dm, false).CreatedTeams);
+
+      var duplicate1 = new Team("1", null, "SC Doppel", 1);
+      var duplicate2 = new Team("2", null, "sc doppel ", 2);
+      dm.GetTeams().Add(duplicate1);
+      dm.GetTeams().Add(duplicate2);
+      var participant = new Participant { Club = "SC Doppel" };
+      var assigned = new Participant { Club = "SC Doppel", Team = duplicate2 };
+      var other = new Participant { Club = "SC Neu" };
+      dm.GetParticipants().Add(participant);
+      dm.GetParticipants().Add(assigned);
+      dm.GetParticipants().Add(other);
+
+      var result = ClubTeamAssignment.Apply(dm, true);
+      Assert.AreEqual(1, result.AmbiguousClubs.Count);
+      Assert.AreEqual("SC Doppel", result.AmbiguousClubs[0]);
+      Assert.AreEqual(2, result.AmbiguousParticipants);
+      Assert.IsNull(participant.Team);
+      Assert.AreSame(duplicate2, assigned.Team);
+      Assert.AreEqual(1, result.CreatedTeams);
+      Assert.AreEqual(1, result.AssignedParticipants);
+      Assert.AreEqual("SC Neu", other.Team.Name);
+      Assert.AreEqual(3, dm.GetTeams().Count);
+      dm.Close();
+    }
+
+
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_Empty.mdb")]
+    public void ClubTeams_PersistAfterReopen()
+    {
+      string path = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_Empty.mdb");
+      var db = new Database();
+      db.Connect(path);
+      var dm = new AppDataModel(db);
+      var existing = dm.GetTeams().First();
+      int oldCount = dm.GetTeams().Count;
+      var p1 = new Participant { Name = "Vereinstest A", Firstname = "Anna", Club = "Verein RH Test", Year = 2010 };
+      var p2 = new Participant { Name = "Vereinstest B", Firstname = "Berta", Club = "verein rh test", Year = 2011, Team = existing };
+      var p3 = new Participant { Name = "Vereinstest C", Firstname = "Clara", Club = existing.Name, Year = 2012 };
+      dm.GetParticipants().Add(p1);
+      dm.GetParticipants().Add(p2);
+      dm.GetParticipants().Add(p3);
+
+      ClubTeamAssignment.Apply(dm, true);
+      string newTeamId = p1.Team.Id;
+      string existingId = existing.Id;
+      Assert.IsFalse(string.IsNullOrEmpty(newTeamId));
+      Assert.AreSame(p1.Team, p2.Team);
+      Assert.AreSame(existing, p3.Team);
+      dm.Close();
+
+      db = new Database();
+      db.Connect(path);
+      dm = new AppDataModel(db);
+      try
+      {
+        Assert.AreEqual(oldCount + 1, dm.GetTeams().Count);
+        var reloaded = dm.GetTeams().Single(t => t.Id == newTeamId);
+        Assert.AreEqual("Verein RH Test", reloaded.Name);
+        Assert.IsNull(reloaded.Group);
+        Assert.AreSame(reloaded, dm.GetParticipants().Single(p => p.Name == "Vereinstest A").Team);
+        Assert.AreSame(reloaded, dm.GetParticipants().Single(p => p.Name == "Vereinstest B").Team);
+        Assert.AreEqual(existingId, dm.GetParticipants().Single(p => p.Name == "Vereinstest C").Team.Id);
+        Assert.AreEqual(0, ClubTeamAssignment.Apply(dm, true).CreatedTeams);
+      }
+      finally
+      {
+        dm.Close();
+      }
+    }
+
+
     /// <summary>
     /// Tests:
     /// - AddRaceRun() and DeleteRaceRun()
@@ -965,6 +1105,222 @@ namespace RaceHorologyLibTest
     }
 
 
+
+
+    [TestMethod]
+    public void TeamAssignment_NationAndSurname()
+    {
+      var tg = new TestDataGenerator();
+      var dm = tg.Model;
+      var a = tg.createParticipant(); a.Nation = " BAY "; a.Name = "Meier";
+      var b = tg.createParticipant(); b.Nation = "bay"; b.Name = "Schmid";
+      var c = tg.createParticipant(); c.Nation = "AUT"; c.Name = " meier ";
+      ClubTeamAssignment.Apply(dm, true, TeamAssignmentSource.Nation);
+      Assert.AreSame(a.Team, b.Team);
+      Assert.AreNotSame(a.Team, c.Team);
+      ClubTeamAssignment.Apply(dm, true, TeamAssignmentSource.Surname);
+      Assert.AreEqual("Familie Meier", a.Team.Name);
+      Assert.AreSame(a.Team, c.Team);
+      Assert.AreNotSame(a.Team, b.Team);
+    }
+
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_Empty.mdb")]
+    public void TeamSelectionAndGroup_PersistAfterReopen()
+    {
+      string path = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_Empty.mdb");
+      var db = new Database();
+      db.Connect(path);
+      var dm = new AppDataModel(db);
+      var race = dm.GetRaces().FirstOrDefault() ?? dm.AddRace(new Race.RaceProperties
+        { RaceType = Race.ERaceType.GiantSlalom, Runs = 1 });
+      var raceType = race.RaceType;
+      var group = new TeamGroup(null, "Alt", 999);
+      dm.GetTeamGroups().Add(group);
+      group.Name = "Geändert";
+      var team = new Team(null, group, "Test Team", 999);
+      dm.GetTeams().Add(team);
+      var person = new Participant { Name = "Auswahltest", Firstname = "RH", Team = team, Year = 2010 };
+      dm.GetParticipants().Add(person);
+      var participant = race.AddParticipant(person);
+      participant.StartNumber = 999;
+      var id = person.Id;
+      var groupId = group.Id;
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 1 };
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, dm);
+        var member = vp.GetView().SourceCollection.OfType<TeamParticipantItem>().Single(p => p.Participant.Id == id);
+        member.ConsiderOverride = false;
+      }
+      dm.Close();
+
+      db = new Database();
+      db.Connect(path);
+      dm = new AppDataModel(db);
+      try
+      {
+        Assert.AreEqual("Geändert", dm.GetTeamGroups().Single(g => g.Id == groupId).Name);
+        race = dm.GetRaces().Single(r => r.RaceType == raceType);
+        using (var vp = new TeamRaceResultViewProvider(cfg))
+        {
+          vp.Init(race, dm);
+          var member = vp.GetView().SourceCollection.OfType<TeamParticipantItem>().Single(p => p.Participant.Id == id);
+          Assert.AreEqual((bool?)false, member.ConsiderOverride);
+        }
+      }
+      finally { dm.Close(); }
+    }
+
+
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_Empty.mdb")]
+    public void TeamSlots_AutoMinimumAndReopen()
+    {
+      string path = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_Empty.mdb");
+      var db = new Database();
+      db.Connect(path);
+      var dm = new AppDataModel(db);
+      var race = dm.GetRaces().FirstOrDefault() ?? dm.AddRace(new Race.RaceProperties
+        { RaceType = Race.ERaceType.GiantSlalom, Runs = 1 });
+      var original = dm.GetTeams().First();
+      var a = new Participant { Name = "Slot-A", Firstname = "Test", Year = 2010, Club = "Slot-Test A", Nation = "TST", Team = original };
+      var b = new Participant { Name = "Slot-B", Firstname = "Test", Year = 2010, Club = "Slot-Test A", Nation = "TST" };
+      var c = new Participant { Name = "Slot-C", Firstname = "Test", Year = 2010, Club = "Slot-Test B" };
+      var d = new Participant { Name = "Slot-D", Firstname = "Test", Year = 2010, Club = "Slot-Test B" }; // not registered
+      foreach (var p in new[] { a, b, c, d })
+      {
+        dm.GetParticipants().Add(p);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(p.Id), "Participant must be stored before registration: " + p.Name);
+      }
+      race.AddParticipant(a, 1); race.AddParticipant(b, 2); race.AddParticipant(c, 3);
+      var result = ClubTeamAssignment.Apply(dm, false, TeamAssignmentSource.Club, race, 2, 2);
+      Assert.AreEqual(1, result.CreatedTeams);
+      Assert.IsNull(dm.GetTeamAssignment(c, 2));
+      Assert.IsFalse(dm.GetTeams(2).Any(t => t.Name == "Slot-Test B"));
+      Assert.IsFalse(dm.GetTeams().Any(t => t.Name == "Slot-Test A"));
+      var group = new TeamGroup(null, "RH-Gruppe", 1);
+      dm.GetTeamGroups(2).Add(group);
+      dm.GetTeamAssignment(a, 2).Group = group;
+      Assert.IsFalse(dm.GetTeamGroups().Any(g => g.Name == "RH-Gruppe"));
+      ClubTeamAssignment.Apply(dm, false, TeamAssignmentSource.Nation, race, 3, 2);
+      string id2 = dm.GetTeamAssignment(a, 2).Id, id3 = dm.GetTeamAssignment(a, 3).Id;
+      Assert.AreSame(original, a.Team);
+      dm.Close();
+      db = new Database(); db.Connect(path); dm = new AppDataModel(db);
+      try
+      {
+        a = dm.GetParticipants().Single(p => p.Name == "Slot-A");
+        b = dm.GetParticipants().Single(p => p.Name == "Slot-B");
+        Assert.AreEqual(id2, dm.GetTeamAssignment(a, 2).Id);
+        Assert.AreEqual(id3, dm.GetTeamAssignment(b, 3).Id);
+        Assert.AreEqual(original.Id, a.Team.Id);
+        Assert.AreEqual("RH-Gruppe", dm.GetTeamAssignment(a, 2).Group.Name);
+        Assert.IsFalse(dm.GetTeams().Any(t => t.Name == "Slot-Test A" || t.Name == "Slot-VB"));
+        dm.GetTeams(2).Remove(dm.GetTeamAssignment(a, 2));
+        Assert.IsNull(dm.GetTeamAssignment(a, 2));
+        Assert.AreEqual(id3, dm.GetTeamAssignment(a, 3).Id);
+      }
+      finally { dm.Close(); }
+    }
+
+    [TestMethod]
+    public void TeamRegistryImport_AllSlots_AdditiveAndUnique()
+    {
+      var src = new TestDataGenerator();
+      var dst = new TestDataGenerator();
+      var a = src.createParticipant(cat: src.findCat('M'));
+      var b = src.createParticipant(cat: src.findCat('M'));
+      var c = src.createParticipant(cat: src.findCat('M'));
+      var other = src.createParticipant(cat: src.findCat('M'));
+      var x = dst.createParticipant(cat: dst.findCat('M'));
+      var y = dst.createParticipant(cat: dst.findCat('M'));
+      var z = dst.createParticipant(cat: dst.findCat('M'));
+      var unrelated = dst.createParticipant(cat: dst.findCat('M'));
+      foreach (var p in new[] { a, b, c, other, x, y, z, unrelated }) p.Year = 2010;
+      a.Code = x.Code = "123456";
+      var duplicate = dst.createParticipant(cat: dst.findCat('M'));
+      duplicate.Name = z.Name; duplicate.Firstname = z.Firstname; duplicate.Year = z.Year;
+      unrelated.Name = "Different"; // same local participant ID as other, but not same person.
+      for (int slot = 1; slot <= 3; slot++)
+      {
+        int targetSlot = slot == 1 ? 1 : 5 - slot;
+        var g = new TeamGroup(null, "U14", 1);
+        src.Model.GetTeamGroups(slot).Add(g);
+        var t = new Team(null, null, "SC Test", 1) { Group = g };
+        src.Model.GetTeams(slot).Add(t);
+        foreach (var p in new[] { a, b, c, other }) src.Model.SetTeamAssignment(p, slot, t);
+        var manual = new Team(null, null, "Manual", 1);
+        dst.Model.GetTeams(targetSlot).Add(manual);
+        dst.Model.SetTeamAssignment(y, targetSlot, manual);
+
+        var first = TeamRegistryImport.Apply(src.Model, slot, dst.Model, targetSlot);
+        Assert.AreEqual(1, first.CreatedGroups);
+        Assert.AreEqual(1, first.CreatedTeams);
+        Assert.AreEqual(0, first.AssignedParticipants);
+        Assert.IsNull(dst.Model.GetTeamAssignment(x, targetSlot));
+        var imported = dst.Model.GetTeams(targetSlot).Single(team => team.Name == "SC Test");
+        Assert.AreEqual("U14", imported.Group.Name);
+        var second = TeamRegistryImport.Apply(src.Model, slot, dst.Model, targetSlot, true);
+        Assert.AreEqual(0, second.CreatedGroups);
+        Assert.AreEqual(0, second.CreatedTeams);
+        Assert.AreEqual(1, second.ReusedTeams);
+        Assert.AreEqual(1, second.AssignedParticipants);
+        Assert.AreEqual(1, second.KeptAssignments);
+        Assert.AreEqual(2, second.UnmatchedParticipants);
+        Assert.AreSame(imported, dst.Model.GetTeamAssignment(x, targetSlot));
+        Assert.AreSame(manual, dst.Model.GetTeamAssignment(y, targetSlot));
+        Assert.IsNull(dst.Model.GetTeamAssignment(z, targetSlot));
+        Assert.IsNull(dst.Model.GetTeamAssignment(unrelated, targetSlot));
+        Assert.AreSame(t, src.Model.GetTeamAssignment(a, slot));
+        Assert.AreEqual(5, dst.Model.GetParticipants().Count);
+        Assert.AreEqual(0, TeamRegistryImport.Apply(src.Model, slot, dst.Model, targetSlot, true).AssignedParticipants);
+      }
+    }
+
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_Empty.mdb")]
+    public void TeamRegistryImport_MdbReopenAllSlots()
+    {
+      string sourcePath = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_Empty.mdb");
+      string targetPath = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(sourcePath), Guid.NewGuid().ToString("N") + ".mdb");
+      System.IO.File.Copy(sourcePath, targetPath);
+      var sourceDb = new Database(); sourceDb.Connect(sourcePath);
+      var targetDb = new Database(); targetDb.Connect(targetPath);
+      var src = new AppDataModel(sourceDb);
+      var dst = new AppDataModel(targetDb);
+      try
+      {
+        var a = new Participant { Name = "Imported", Firstname = "Runner", Year = 2010, Code = "1234567" };
+        var b = new Participant { Name = a.Name, Firstname = a.Firstname, Year = a.Year, Code = a.Code };
+        src.GetParticipants().Add(a); dst.GetParticipants().Add(b);
+        for (int slot = 1; slot <= 3; slot++)
+        {
+          var g = new TeamGroup(null, "Import group " + slot, 1);
+          src.GetTeamGroups(slot).Add(g);
+          var t = new Team(null, null, "Import team " + slot, 1) { Group = g };
+          src.GetTeams(slot).Add(t);
+          src.SetTeamAssignment(a, slot, t);
+          Assert.AreEqual(1, TeamRegistryImport.Apply(src, slot, dst, slot, true).AssignedParticipants);
+        }
+        Assert.IsFalse(dst.GetTeams().Any(t => t.Name == "Import team 2" || t.Name == "Import team 3"));
+        Assert.IsFalse(dst.GetTeamGroups().Any(g => g.Name == "Import group 2" || g.Name == "Import group 3"));
+      }
+      finally { src.Close(); dst.Close(); }
+      targetDb = new Database(); targetDb.Connect(targetPath); dst = new AppDataModel(targetDb);
+      try
+      {
+        var b = dst.GetParticipants().Single(p => p.Name == "Imported");
+        for (int slot = 1; slot <= 3; slot++)
+        {
+          var team = dst.GetTeamAssignment(b, slot);
+          Assert.IsNotNull(team);
+          Assert.AreEqual("Import team " + slot, team.Name);
+          Assert.AreEqual("Import group " + slot, team.Group.Name);
+        }
+      }
+      finally { dst.Close(); }
+    }
 
   }
 }

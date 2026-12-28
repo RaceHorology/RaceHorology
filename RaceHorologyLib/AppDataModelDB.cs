@@ -486,8 +486,8 @@ namespace RaceHorologyLib
 
     void OnItemChanged(object sender, PropertyChangedEventArgs e)
     {
-      if (sender is Team t)
-        _db.CreateOrUpdateTeam(t);
+      if (sender is TeamGroup t)
+        _db.CreateOrUpdateTeamGroup(t);
     }
 
     void OnCollectionChanged(object source, NotifyCollectionChangedEventArgs e)

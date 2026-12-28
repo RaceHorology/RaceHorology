@@ -14,16 +14,39 @@
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <Grid Width="Auto" Grid.Row="0">
+    <Grid Grid.Row="0">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="Auto"/>
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <ComboBox x:Name="cmbReport" Margin="5" MinWidth="150" HorizontalContentAlignment="Left" Grid.Column="0" FontSize="16" SelectionChanged="cmbReport_SelectionChanged"/>
-      <ComboBox x:Name="cmbRaceRun" Margin="5" MinWidth="150" HorizontalContentAlignment="Center" Grid.Column="1" FontSize="16" SelectionChanged="cmbRaceRun_SelectionChanged"/>
-      <Label x:Name="lblWarning" Grid.Column="2" Content="***** Warning *****" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Foreground="Red" FontSize="16" VerticalAlignment="Center"/>
+      <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Top">
+        <ComboBox x:Name="cmbReport" Margin="5" MaxWidth="190" SelectionChanged="cmbReport_SelectionChanged"/>
+        <ComboBox x:Name="cmbTeamStanding" Margin="5" MaxWidth="190" ToolTip="{Binding SelectedItem.Text, RelativeSource={RelativeSource Self}}" Visibility="Collapsed" SelectionChanged="cmbTeamStanding_SelectionChanged"/>
+        <ComboBox x:Name="cmbRaceRun" Margin="5" MaxWidth="150" SelectionChanged="cmbRaceRun_SelectionChanged"/>
+        <ComboBox x:Name="cmbCertificateStanding" Margin="5" MaxWidth="190" ToolTip="{Binding SelectedItem.Text, RelativeSource={RelativeSource Self}}" Visibility="Collapsed" SelectionChanged="cmbCertificateStanding_SelectionChanged"/>
+        <ComboBox x:Name="cmbCertificateMode" Margin="5" MaxWidth="160" ToolTip="Je Mannschaft oder je gewertetem Läufer" Visibility="Collapsed" SelectionChanged="cmbCertificateMode_SelectionChanged"/>
+      </WrapPanel>
+      <ComboBox x:Name="cmbGrouping" Grid.Row="0" Grid.Column="1" Margin="5" MaxWidth="165" HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="Gruppieren nach" Visibility="Collapsed" SelectionChanged="cmbGrouping_SelectionChanged"/>
+      <Label x:Name="lblWarning" Grid.Row="1" Grid.ColumnSpan="2" Content="" HorizontalContentAlignment="Center" Foreground="Red" FontSize="14" Padding="5,0,5,3">
+        <Label.Style>
+          <Style TargetType="Label">
+            <Style.Triggers>
+              <Trigger Property="Content" Value="">
+                <Setter Property="Visibility" Value="Collapsed"/>
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+        </Label.Style>
+        <Label.ContentTemplate>
+          <DataTemplate>
+            <TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center"/>
+          </DataTemplate>
+        </Label.ContentTemplate>
+      </Label>
     </Grid>
 
     <Grid x:Name="grdBottom" Width="Auto" Grid.Row="2">

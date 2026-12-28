@@ -1258,6 +1258,24 @@ namespace RaceHorologyLib
     }
 
 
+    public bool? GetTeamStandingEnabled()
+    {
+      using (var cmd = new OleDbCommand("SELECT mannschaftswertung FROM tblBewerb", _conn))
+      {
+        var value = cmd.ExecuteScalar();
+        return value == null || value == DBNull.Value ? (bool?)null : Convert.ToBoolean(value);
+      }
+    }
+
+    public void SetTeamStandingEnabled(bool enabled)
+    {
+      using (var cmd = new OleDbCommand("UPDATE tblBewerb SET mannschaftswertung = ?", _conn))
+      {
+        cmd.Parameters.Add("enabled", OleDbType.Boolean).Value = enabled;
+        if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Mannschaftswertung-Schalter konnte nicht gespeichert werden.");
+      }
+    }
+
     public CompetitionProperties GetCompetitionProperties()
     {
       CompetitionProperties competitionProps = new CompetitionProperties();
@@ -1487,26 +1505,29 @@ namespace RaceHorologyLib
     #region Store / Get Key Value
     public void StoreKeyValue(string key, string value)
     {
-      // Delete and Insert
-      OleDbCommand cmdDelete = null, cmdInsert = null;
+      // Preserve the previous value if insertion fails; key/value storage is also used
+      // for RH-only team registries and race configurations.
       try
       {
-        string sqlDelete = @"DELETE from RHMisc WHERE [key] = @key";
-        cmdDelete = new OleDbCommand(sqlDelete, _conn);
-        cmdDelete.Parameters.Add(new OleDbParameter("@key", key));
-        cmdDelete.CommandType = CommandType.Text;
-        int temp1 = cmdDelete.ExecuteNonQuery();
-
-        string sqlInsert = @"INSERT INTO RHMisc ([key], [val]) VALUES (@key, @value)";
-        cmdInsert = new OleDbCommand(sqlInsert, _conn);
-        cmdInsert.Parameters.Add(new OleDbParameter("@key", key));
-        cmdInsert.Parameters.Add(new OleDbParameter("@val", value));
-        cmdInsert.CommandType = CommandType.Text;
-        int temp2 = cmdInsert.ExecuteNonQuery();
+        using (var transaction = _conn.BeginTransaction())
+        {
+          using (var cmdDelete = new OleDbCommand("DELETE from RHMisc WHERE [key] = @key", _conn, transaction))
+          {
+            cmdDelete.Parameters.Add(new OleDbParameter("@key", key));
+            cmdDelete.ExecuteNonQuery();
+          }
+          using (var cmdInsert = new OleDbCommand("INSERT INTO RHMisc ([key], [val]) VALUES (@key, @value)", _conn, transaction))
+          {
+            cmdInsert.Parameters.Add(new OleDbParameter("@key", key));
+            cmdInsert.Parameters.Add(new OleDbParameter("@val", value));
+            cmdInsert.ExecuteNonQuery();
+          }
+          transaction.Commit();
+        }
       }
       catch (Exception e)
       {
-        Logger.Warn(e, "StoreKeyValue failed, SQL delete: {0}, SQL insert: {0}", GetDebugSqlString(cmdDelete), GetDebugSqlString(cmdDelete));
+        Logger.Warn(e, "StoreKeyValue failed for key: {0}", key);
       }
     }
 
@@ -2201,6 +2222,7 @@ namespace RaceHorologyLib
         Logger.Debug("RemoveTeam(), SQL: {0}", GetDebugSqlString(cmd));
         int temp = cmd.ExecuteNonQuery();
         Logger.Debug("... affected rows: {0}", temp);
+        if (temp == 1) _id2Teams.Remove(id);
       }
       catch (Exception e)
       {

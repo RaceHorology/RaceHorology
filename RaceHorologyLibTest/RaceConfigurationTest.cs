@@ -93,6 +93,63 @@ namespace RaceHorologyLibTest
     #endregion
 
     [TestMethod]
+    public void TeamSettings_SurviveDisableSaveReloadAndEnable()
+    {
+      var cfg = new RaceConfiguration { Runs = 2, RaceResultView = "RaceResult_Sum" };
+      var settings = new TeamRaceResultConfig
+      {
+        Title = "Familienwertung", Modus = PointOrTime.PlacementPointsPerRun,
+        RunSelection = TeamRunSelection.PerRun, ReferenceScope = TeamReferenceScope.TeamGroup,
+        NumberOfMembersMin = 2, NumberOfMembersMax = 4,
+        GenderMode = TeamGenderMode.Mixed, Penalty_NumberOfMembersMinDifferentSex = 1,
+        QuotaFailure = TeamQuotaFailure.FixedPenalty, Penalty_Points = 12.5,
+        TieBreak = TeamTieBreak.BestIndividual, PlacementPoints = new[] { 40.0, 25.0, 12.0 }
+      };
+      for (int slot = 1; slot <= 3; slot++)
+      {
+        settings.Title = "Wertung " + slot;
+        cfg.SetTeamStandingEnabled(slot, true, settings);
+      }
+      cfg.SetTeamStandingEnabled(2, false);
+      Assert.IsNull(cfg.GetTeamRaceResultConfig(2));
+      Assert.IsNotNull(cfg.GetStoredTeamRaceResultConfig(2));
+      Assert.AreEqual("Wertung 1", cfg.GetTeamRaceResultConfig(1).Title);
+      Assert.AreEqual("Wertung 3", cfg.GetTeamRaceResultConfig(3).Title);
+      string json = Newtonsoft.Json.JsonConvert.SerializeObject(cfg);
+      var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<RaceConfiguration>(json);
+      Assert.IsNull(restored.GetTeamRaceResultConfig(2));
+      Assert.IsTrue(RaceConfigurationCompare.MainConfig(cfg, restored));
+      var copy = new RaceConfiguration(restored);
+      copy.GetStoredTeamRaceResultConfig(2).PlacementPoints[0] = 999;
+      Assert.AreEqual(40.0, restored.GetStoredTeamRaceResultConfig(2).PlacementPoints[0]);
+      Assert.IsFalse(RaceConfigurationCompare.MainConfig(restored, copy));
+      for (int slot = 1; slot <= 3; slot++)
+      {
+        restored.SetTeamStandingEnabled(slot, false);
+        Assert.IsNull(restored.GetTeamRaceResultConfig(slot));
+        restored.SetTeamStandingEnabled(slot, true);
+        var active = restored.GetTeamRaceResultConfig(slot);
+        settings.Title = "Wertung " + slot;
+        Assert.IsTrue(TeamRaceResultConfig.AreEqual(settings, active));
+        CollectionAssert.AreEqual(settings.PlacementPoints, active.PlacementPoints);
+      }
+      // A preset without team rules disables the standings but preserves their settings.
+      var merged = RaceConfigurationMerger.MainConfig(restored, new RaceConfiguration(), null);
+      for (int slot = 1; slot <= 3; slot++)
+      {
+        Assert.IsNull(merged.GetTeamRaceResultConfig(slot));
+        merged.SetTeamStandingEnabled(slot, true);
+        Assert.AreEqual("Wertung " + slot, merged.GetTeamRaceResultConfig(slot).Title);
+      }
+      var old = Newtonsoft.Json.JsonConvert.DeserializeObject<RaceConfiguration>("{\"Runs\":2}");
+      Assert.IsNull(old.GetStoredTeamRaceResultConfig(1));
+      old.SetTeamStandingEnabled(1, false);
+      Assert.IsNull(old.GetStoredTeamRaceResultConfig(1));
+      old.SetTeamStandingEnabled(1, true);
+      Assert.AreEqual(3, old.GetTeamRaceResultConfig(1).Maximum);
+    }
+
+    [TestMethod]
     public void RaceConfigurationMerger_MainConfig()
     {
       RaceConfiguration baseConfig = new RaceConfiguration

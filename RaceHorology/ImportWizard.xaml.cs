@@ -141,7 +141,7 @@ namespace RaceHorology
       }
       else
       {
-        ParticipantImport imp = new ParticipantImport(_dm.GetParticipants(), _importMapping, _dm.GetParticipantCategories(), new ClassAssignment(_dm.GetParticipantClasses()), _dm.GetTeams());
+        ParticipantImport imp = new ParticipantImport(_dm.GetParticipants(), _importMapping, _dm.GetParticipantCategories(), new ClassAssignment(_dm.GetParticipantClasses()), _dm.GetTeams(), _dm);
         imp.OnlyUpdateExisting = onlyUpdateExisting;
         ImportResults results = imp.DoImport(_importReader.Data);
 

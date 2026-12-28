@@ -276,8 +276,11 @@ namespace RaceHorologyLibTest
     }
     public void SaveRefereeReport(Race race, RefereeReportItems report) { }
 
+    public PrintCertificateModel CertificateModelOverride { get; set; }
+
     public PrintCertificateModel GetCertificateModel(Race race)
     {
+      if (CertificateModelOverride != null) return CertificateModelOverride;
       var pcm = new PrintCertificateModel();
       pcm.TextItems = new ObservableCollection<TextItem>()
       {

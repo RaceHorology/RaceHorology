@@ -26,8 +26,8 @@
 
     <GridSplitter x:Name="gridSplitter1" Grid.Column="1" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Stretch" Width="5"/>
 
-    <Label Content="Teams" Margin="0" FontSize="16"/>
-    <Label Content="Team-Gruppen" Grid.Column="2" FontSize="16" Foreground="BlueViolet"/>
+    <Label Content="Mannschaften" Margin="0" FontSize="16"/>
+    <Label Content="Mannschaftsgruppen" Grid.Column="2" FontSize="16" Foreground="BlueViolet"/>
 
     <DataGrid x:Name="dgTeams" Margin="5,0,0,0" Grid.Row="1" Grid.Column="0" AutoGenerateColumns="False"
               ItemsSource="{Binding TeamViewModel.Items}"
@@ -76,7 +76,7 @@
               ItemsSource="{Binding TeamGroupViewModel.Items}"
               CanUserSortColumns="False" CanUserAddRows="True" CanUserDeleteRows="True"
               dd:DragDrop.IsDragSource="True" dd:DragDrop.IsDropTarget="True" dd:DragDrop.UseDefaultDragAdorner="True" dd:DragDrop.UseDefaultEffectDataTemplate="True" 
-              dd:DragDrop.DropHandler="{Binding GroupViewModelDD}" >
+              dd:DragDrop.DropHandler="{Binding TeamGroupViewModelDD}" >
       <DataGrid.Columns>
         <DataGridTextColumn Header="Name" Binding="{Binding Name}"/>
         <DataGridTemplateColumn Header="Löschen">
@@ -91,7 +91,21 @@
       </DataGrid.Columns>
     </DataGrid>
     
-    <local:SaveOrResetUC x:Name="ucSaveOrReset"  Margin="5" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Left" />
+    <ScrollViewer Grid.Row="2" Grid.ColumnSpan="3" Margin="5" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <ComboBox x:Name="cmbAssignmentRace" MinWidth="90" MaxWidth="140" Margin="0,0,4,0" ToolTip="Rennen zur Bestimmung der gemeldeten Starter"/>
+        <ComboBox x:Name="cmbAssignmentSlot" MinWidth="85" MaxWidth="170" SelectedIndex="0" Margin="0,0,6,0" ToolTip="Wertung für Mannschaftsstamm, Gruppen und automatische Zuordnung">
+          <ComboBoxItem Content="Wertung 1"/><ComboBoxItem Content="Wertung 2"/><ComboBoxItem Content="Wertung 3"/>
+        </ComboBox>
+        <Button x:Name="btnAssignClubTeams" Content="Vereine" Padding="6,2" Margin="0,0,4,0" Click="btnAssignClubTeams_Click" ToolTip="Mannschaften aus Vereinen erstellen"/>
+        <Button x:Name="btnAssignNationTeams" Content="Verbände" Padding="6,2" Margin="0,0,4,0" Click="btnAssignClubTeams_Click" ToolTip="Mannschaften aus Verband/Nation erstellen"/>
+        <Button x:Name="btnAssignFamilyTeams" Content="Familien" Padding="6,2" Margin="0,0,4,0" Click="btnAssignClubTeams_Click" ToolTip="Mannschaften aus Nachnamen erstellen"/>
+        <Button x:Name="btnImportTeams" Content="Importieren..." Padding="6,2" Margin="0,0,6,0" Click="btnImportTeams_Click" ToolTip="Mannschaften und Gruppen aus einer anderen Bewerbsdatei übernehmen"/>
+        <CheckBox x:Name="chkOverwriteClubTeams" Content="Überschreiben" VerticalAlignment="Center" Margin="0,0,8,0"
+                  ToolTip="Bestehende Zuordnungen überschreiben (nur Teilnehmer mit Angabe im gewählten Feld)."/>
+        <local:SaveOrResetUC x:Name="ucSaveOrReset" VerticalAlignment="Center" MaxHeight="30"/>
+      </StackPanel>
+    </ScrollViewer>
 
   </Grid>
 </UserControl>

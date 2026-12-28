@@ -36,6 +36,11 @@ namespace RaceHorology
                                                "<Disziplin>",
                                                "<Platz>",
                                                "<Zeit>",
+                                               "<Punkte>",
+                                               "<Mannschaft>",
+                                               "<Mannschaftsgruppe>",
+                                               "<Wertung>",
+                                               "<Mannschaftsmitglieder>",
                                                "<Berwerbsdatum>",
                                                "<Datum>",
       });
@@ -769,7 +774,7 @@ namespace RaceHorology
       {
         Database importDB = new Database();
         importDB.Connect(openFileDialog.FileName);
-        AppDataModel importModel = new AppDataModel(importDB);
+        AppDataModel importModel = new AppDataModel(importDB, syncDsvTeamFlag: false);
         var dlg = new CertificateDesignerImportDlg(importModel)
         {
           Owner = Window.GetWindow(this)

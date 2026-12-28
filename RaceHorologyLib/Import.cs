@@ -304,11 +304,22 @@ namespace RaceHorologyLib
       { "SvId", new List<string>{ "DSV-Id", "SvId", "SkiverbandId", "id" } },
       { "Points", new List<string>{"Points", "Punkte"} },
       { "StartNumber", new List<string>{"start number", "Startnummer", "SN", "Bib"} },
-      { "Team", new List<string>{"Mannschaft", "Team", "team"} },
+      { "Team", new List<string>{"Mannschaft 1", "Mannschaft1", "Team 1", "Team1", "Mannschaft", "Team"} },
+      { "Team2", new List<string>{"Mannschaft 2", "Mannschaft2", "Team 2", "Team2", "Wertung 2"} },
+      { "Team3", new List<string>{"Mannschaft 3", "Mannschaft3", "Team 3", "Team3", "Wertung 3"} },
     };
 
     public RaceMapping(List<string> availableFields) : base(_requiredField.Keys, availableFields)
     {
+    }
+
+    protected override string guessMappedField(string reqField, double threshold = 0.7)
+    {
+      // Do not fuzzy-match Team 1 to Team 2/3 (or the reverse).
+      if (reqField == "Team" || reqField == "Team2" || reqField == "Team3")
+        return synonyms(reqField).Select(s => AvailableFields.FirstOrDefault(f => string.Equals(f.Trim(), s, global::System.StringComparison.OrdinalIgnoreCase)))
+          .FirstOrDefault(f => f != null);
+      return base.guessMappedField(reqField, threshold);
     }
 
     protected override List<string> synonyms(string field)
@@ -617,16 +628,35 @@ namespace RaceHorologyLib
       return found;
     }
 
-    Team importTeam(string name)
+    public Dictionary<int, Team> ResolveAdditionalTeams(DataRow row, AppDataModel model)
     {
-      if (_teams == null || name.IsNullOrEmpty())
+      var assignments = new Dictionary<int, Team>();
+      for (int slot = 2; slot <= 3; slot++)
+      {
+        string field = "Team" + slot;
+        if (!IsColumnAssigned(field)) continue;
+        if (model == null) throw new InvalidOperationException("Mannschaft 2/3 benötigt einen Bewerb.");
+        assignments[slot] = importTeam(GetValueAsString(row, field), model.GetTeams(slot));
+      }
+      return assignments;
+    }
+
+    Team importTeam(string name) => importTeam(name, _teams);
+
+    Team importTeam(string name, IList<Team> teams)
+    {
+      if (teams == null || string.IsNullOrWhiteSpace(name))
         return null;
 
-      Team found = _teams.FirstOrDefault(t => t.Name.ToLowerInvariant().Contains(name.ToLowerInvariant()));
+      name = name.Trim();
+      var matches = teams.Where(t => string.Equals(t.Name?.Trim(), name, global::System.StringComparison.OrdinalIgnoreCase)).ToList();
+      if (matches.Count > 1)
+        throw new InvalidOperationException("Mehrdeutige Mannschaft: " + name);
+      Team found = matches.SingleOrDefault();
       if (found == null)
       {
         found = new Team(null, null, name, 999);
-        _teams.Add(found);
+        teams.Add(found);
       }
       return found;
     }
@@ -640,10 +670,12 @@ namespace RaceHorologyLib
   {
     IList<Participant> _particpants;
     ParticipantImportUtils _partImportUtils;
+    AppDataModel _dataModel;
 
 
-    public ParticipantImport(IList<Participant> particpants, Mapping mapping, IList<ParticipantCategory> categories, ClassAssignment classAssignment = null, IList<Team> teams = null)
+    public ParticipantImport(IList<Participant> particpants, Mapping mapping, IList<ParticipantCategory> categories, ClassAssignment classAssignment = null, IList<Team> teams = null, AppDataModel dataModel = null)
     {
+      _dataModel = dataModel;
       _particpants = particpants;
       _partImportUtils = new ParticipantImportUtils(mapping, categories, classAssignment, teams);
     }
@@ -682,7 +714,8 @@ namespace RaceHorologyLib
       Participant partCreated = _partImportUtils.CreateParticipant(row); // Only import assigned field
 
       Participant partExisting = findExistingParticpant(partCreated);
-
+      if (partExisting == null && OnlyUpdateExisting) return null;
+      var extraTeams = _partImportUtils.ResolveAdditionalTeams(row, _dataModel);
       if (partExisting != null)
         partImported = _partImportUtils.UpdateParticipant(partExisting, partCreated); // Only update assigned fields
       else if (!OnlyUpdateExisting)
@@ -692,6 +725,8 @@ namespace RaceHorologyLib
       {
         if (partImported.Class == null)
           _partImportUtils.AssignClass(partImported);
+        foreach (var assignment in extraTeams)
+          _dataModel.SetTeamAssignment(partImported, assignment.Key, assignment.Value);
       }
 
       return partImported;
@@ -722,7 +757,7 @@ namespace RaceHorologyLib
     {
       _race = race;
       _partImportUtils = new ParticipantImportUtils(mapping, _race.GetDataModel().GetParticipantCategories(), classAssignment, teams);
-      _participantImport = new ParticipantImport(_race.GetDataModel().GetParticipants(), mapping, _race.GetDataModel().GetParticipantCategories(), classAssignment, teams);
+      _participantImport = new ParticipantImport(_race.GetDataModel().GetParticipants(), mapping, _race.GetDataModel().GetParticipantCategories(), classAssignment, teams, _race.GetDataModel());
       _participantImport.OnlyUpdateExisting = this.OnlyUpdateExisting = false;
     }
 

@@ -6,17 +6,8 @@
              xmlns:local="clr-namespace:RaceHorology"
              mc:Ignorable="d" 
              d:DesignHeight="50" d:DesignWidth="500">
-  <Grid VerticalAlignment="Center">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="Auto"/>
-      <ColumnDefinition Width="Auto"/>
-    </Grid.ColumnDefinitions>
-    <Grid.RowDefinitions>
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="*" />
-    </Grid.RowDefinitions>
-
-    <Label Content="Anzahl Urkunden pro Gruppe:" Grid.Row="0" Grid.Column="0"  />
-    <TextBox x:Name="txtNumberCertificatesPerGrouping" Grid.Row="0" Grid.Column="1"  Margin="5" MinWidth="40"/>
-  </Grid>
+  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+    <Label x:Name="lblCertificateCount" Content="Anzahl Urkunden pro Gruppe:" VerticalAlignment="Center"/>
+    <TextBox x:Name="txtNumberCertificatesPerGrouping" Margin="5" MinWidth="40" VerticalAlignment="Center"/>
+  </StackPanel>
 </UserControl>
