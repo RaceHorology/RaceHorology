@@ -254,6 +254,7 @@ namespace RaceHorologyLib
     const int MaxQueuedMessages = 500;
     static readonly int[] RetryDelaysSeconds = { 1, 2, 5, 10, 30 };
     const int UnauthorizedRetryDelaySeconds = 60;
+    const int ConnectTimeoutSeconds = 15;
 
     class Connection
     {
@@ -407,7 +408,19 @@ namespace RaceHorologyLib
           var connection = new Connection { Socket = socket };
           try
           {
-            await socket.ConnectAsync(_key.PublishUri, ct).ConfigureAwait(false);
+            // Without a timeout, a handshake that is never answered (e.g. mobile connection lost) would block forever
+            using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+              connectCts.CancelAfter(TimeSpan.FromSeconds(ConnectTimeoutSeconds));
+              try
+              {
+                await socket.ConnectAsync(_key.PublishUri, connectCts.Token).ConfigureAwait(false);
+              }
+              catch (Exception ex) when (connectCts.IsCancellationRequested && !ct.IsCancellationRequested)
+              {
+                throw new TimeoutException("Der Server antwortet nicht.", ex);
+              }
+            }
 
             lock (_lock)
             {
@@ -456,7 +469,7 @@ namespace RaceHorologyLib
               message = "Verbindungsschlüssel ungültig oder Veranstaltung gelöscht.";
             }
             else
-              message = getInnermostMessage(ex);
+              message = ex is TimeoutException ? ex.Message : getInnermostMessage(ex);
 
             Logger.Info(ex, "live relay: connection to {0} failed or lost", _key.PublishUri);
           }

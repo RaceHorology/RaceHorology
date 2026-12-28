@@ -287,6 +287,32 @@ namespace RaceHorologyLibTest
       }
     }
 
+    /// <summary>
+    /// A server that accepts the connection but never answers the handshake must not block the client forever
+    /// </summary>
+    [TestMethod]
+    public void Client_UnansweredHandshake_TimesOut()
+    {
+      var dm = createDataModel();
+      var listener = new TcpListener(IPAddress.Loopback, 0);
+      listener.Start();
+      try
+      {
+        LiveRelayConnectionKey key;
+        LiveRelayConnectionKey.TryParse(LiveRelayConnectionKey.Create(new Uri(string.Format("http://127.0.0.1:{0}/km2027/", ((IPEndPoint)listener.LocalEndpoint).Port)), "secret"), out key);
+        using (var client = new LiveRelayClient(dm, dm.GetCurrentRace(), key))
+        {
+          client.Start();
+          Assert.IsTrue(DSVAlpin2HTTPServerTest.pumpUntil(() => client.State == LiveRelayState.Disconnected, 25000), "state: " + client.State);
+          StringAssert.Contains(client.StatusMessage, "Der Server antwortet nicht.");
+        }
+      }
+      finally
+      {
+        listener.Stop();
+      }
+    }
+
     [TestMethod]
     public void Client_RejectedKey_IsReported()
     {
