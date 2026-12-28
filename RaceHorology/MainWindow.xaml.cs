@@ -48,6 +48,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace RaceHorology
 {
@@ -94,6 +95,7 @@ namespace RaceHorology
 
     MruList _mruList;
     DSVAlpin2HTTPServer _alpinServer;
+    LiveRelayManager _liveRelays;
     string _appTitle;
 
     RHAlgeTimyUSB.AlgeTimyUSB _timyUSB;
@@ -364,6 +366,9 @@ namespace RaceHorology
 
         InitializeTiming();
 
+        // Before the GUI, which shows the status of the live relay clients
+        StartLiveRelays();
+
         // Connect all GUI lists and so on ...
         ConnectGUIToDataModel();
 
@@ -386,6 +391,8 @@ namespace RaceHorology
 
       if (_alpinServer != null)
         _alpinServer.UseDataModel(null);
+
+      StopLiveRelays();
 
       DisconnectGUIFromDataModel();
 
@@ -417,7 +424,7 @@ namespace RaceHorology
     /// </summary>
     private void ConnectGUIToDataModel()
     {
-      CompetitionUC competitionUC = new CompetitionUC(_dataModel, _liveTimingMeasurement, cmbLiveTimingStatus);
+      CompetitionUC competitionUC = new CompetitionUC(_dataModel, _liveTimingMeasurement, _liveRelays, cmbLiveTimingStatus);
       ucMainArea.Children.Add(competitionUC);
     }
 
@@ -480,6 +487,74 @@ namespace RaceHorology
     private void DisplayURL()
     {
       imgQRCode.Source = QRCodeUtils.GetUrlQR(_alpinServer);
+    }
+
+
+    /// <summary>
+    /// Starts publishing the live data of all races configured for the external live server
+    /// </summary>
+    private void StartLiveRelays()
+    {
+      StopLiveRelays();
+
+      _liveRelays = new LiveRelayManager(_dataModel);
+      _liveRelays.Changed += LiveRelays_Changed;
+      _dataModel.CurrentRaceChanged += LiveRelays_CurrentRaceChanged;
+      UpdateLiveRelayStatus();
+    }
+
+    private void StopLiveRelays()
+    {
+      if (_liveRelays != null)
+      {
+        _liveRelays.Changed -= LiveRelays_Changed;
+        _dataModel.CurrentRaceChanged -= LiveRelays_CurrentRaceChanged;
+        _liveRelays.Dispose();
+        _liveRelays = null;
+      }
+      UpdateLiveRelayStatus();
+    }
+
+    private void LiveRelays_Changed(object sender, Race race)
+    {
+      Dispatcher.BeginInvoke(new Action(UpdateLiveRelayStatus));
+    }
+
+    private void LiveRelays_CurrentRaceChanged(object sender, AppDataModel.CurrentRaceEventArgs args)
+    {
+      UpdateLiveRelayStatus();
+    }
+
+    /// <summary>
+    /// Shows the status of the selected race, like the status of the timing device next to it
+    /// </summary>
+    private void UpdateLiveRelayStatus()
+    {
+      Race race = _dataModel?.GetCurrentRace();
+      LiveRelayClient client = _liveRelays?.Get(race);
+      bool keyMissing = client == null && race != null && _liveRelays != null && LiveRelaySettings.Load(_dataModel.GetDB(), race).Enabled;
+
+      bool visible = client != null || keyMissing;
+      sbiLiveServer.Visibility = sepLiveServer.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+      if (!visible)
+        return;
+
+      if (client == null)
+      {
+        lblLiveServerStatus.Content = "Schlüssel fehlt";
+        lblLiveServerStatus.ToolTip = "Der Verbindungsschlüssel fehlt oder kann auf diesem PC nicht gelesen werden; er wird im Reiter \"Live Timing\" des Rennens eingegeben.";
+        lblLiveServerStatus.Background = Brushes.LightCoral;
+        return;
+      }
+
+      lblLiveServerStatus.Content = LiveServerStatus.GetText(client);
+      lblLiveServerStatus.ToolTip = string.IsNullOrEmpty(client.StatusMessage) ? client.ViewerUrl.AbsoluteUri : client.StatusMessage;
+      switch (client.State)
+      {
+        case LiveRelayState.Connected: lblLiveServerStatus.Background = Brushes.LightGreen; break;
+        case LiveRelayState.Connecting: lblLiveServerStatus.Background = Brushes.LightYellow; break;
+        default: lblLiveServerStatus.Background = Brushes.LightCoral; break;
+      }
     }
 
 

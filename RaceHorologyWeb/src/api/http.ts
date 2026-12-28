@@ -1,12 +1,16 @@
 import type { Grouping, MetaData, RaceResultList, RunResultList, StartList } from './types'
 
-const API_BASE = '/api/v0.1'
+// Relative to the page: "/api/v0.1" at RaceHorology, "/<event>/api/v0.1" at the external live server
+const API_BASE = 'api/v0.1'
 
 async function getJson<T>(path: string, groupBy?: Grouping | ''): Promise<T> {
   const url = API_BASE + path + (groupBy ? `?groupby=${groupBy}` : '')
   const res = await fetch(url)
-  if (!res.ok)
-    throw new Error(`${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    // The external live server explains its errors (e.g. timing PC not connected) in plain text
+    const isText = res.headers.get('Content-Type')?.startsWith('text/plain')
+    throw new Error((isText && (await res.text())) || `${res.status} ${res.statusText}`)
+  }
   const text = await res.text()
   // The server answers with an empty body if there is no current race
   if (text === '')

@@ -60,6 +60,7 @@ namespace RaceHorology
     AppDataModel _dataModel;
     readonly Race _thisRace;
     LiveTimingMeasurement _liveTimingMeasurement;
+    LiveRelayManager _liveRelays;
     ComboBox _cmbLiveTimingStatus;
 
     // Working Data
@@ -67,12 +68,13 @@ namespace RaceHorology
 
     RemainingStartListViewProvider _rslVP;
 
-    public RaceUC(AppDataModel dm, Race race, LiveTimingMeasurement liveTimingMeasurement, ComboBox cmbLiveTimingStatus)
+    public RaceUC(AppDataModel dm, Race race, LiveTimingMeasurement liveTimingMeasurement, LiveRelayManager liveRelays, ComboBox cmbLiveTimingStatus)
     {
       _dataModel = dm;
       _thisRace = race;
       _liveTimingMeasurement = liveTimingMeasurement;
       _liveTimingMeasurement.LiveTimingMeasurementStatusChanged += OnLiveTimingMeasurementStatusChanged;
+      _liveRelays = liveRelays;
 
       _cmbLiveTimingStatus = cmbLiveTimingStatus;
       _cmbLiveTimingStatus.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
@@ -306,6 +308,7 @@ namespace RaceHorology
     {
       liveTimingRMUC.InitializeLiveTiming(race);
       liveTimingFISUC.InitializeLiveTiming(race);
+      ucLiveServer.Init(_dataModel, race, _liveRelays);
 
       updateLiveTimingStatus();
       // TODO: Should actually be refactored to listen to the signals ILiveTiming.StatusChanged instead of polling

@@ -185,6 +185,9 @@
     <Compile Include="QRCodeDlg.xaml.cs">
       <DependentUpon>QRCodeDlg.xaml</DependentUpon>
     </Compile>
+    <Compile Include="LiveServerUC.xaml.cs">
+      <DependentUpon>LiveServerUC.xaml</DependentUpon>
+    </Compile>
     <Compile Include="MeasurementLogAndParticipantAssignment.xaml.cs">
       <DependentUpon>MeasurementLogAndParticipantAssignment.xaml</DependentUpon>
     </Compile>
@@ -333,6 +336,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="QRCodeDlg.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="LiveServerUC.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

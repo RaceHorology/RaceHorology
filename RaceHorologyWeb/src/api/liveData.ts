@@ -12,6 +12,8 @@ export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected'
 
 export interface LiveData {
   status: ConnectionStatus
+  /** Whether the timing PC is connected to the external live server; null if served by RaceHorology itself */
+  upstreamConnected: boolean | null
   /** Next participants to start in the current run */
   onStart: StartListEntry[]
   onTrack: OnTrackEntry[]
@@ -33,6 +35,7 @@ const RECONNECT_DELAY_MS = 3000
 
 const initialState: LiveData = {
   status: 'connecting',
+  upstreamConnected: null,
   onStart: [],
   onTrack: [],
   justFinished: [],
@@ -67,12 +70,17 @@ function reduceMessage(state: LiveData, message: LiveDataMessage): LiveData {
 function reducer(state: LiveData, action: Action): LiveData {
   if (action.kind === 'status')
     return { ...state, status: action.status }
+  // Not a change of the race data
+  if (action.message.type === 'upstream')
+    return { ...state, upstreamConnected: action.message.connected }
   return { ...reduceMessage(state, action.message), lastUpdate: new Date() }
 }
 
 function liveDataUrl(): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${protocol}//${window.location.host}/api/LiveData`
+  // Relative to the page, like the REST API (see http.ts)
+  const url = new URL('api/LiveData', window.location.href)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  return url.href
 }
 
 /**
