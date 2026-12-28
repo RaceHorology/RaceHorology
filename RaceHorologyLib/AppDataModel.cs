@@ -980,8 +980,10 @@ namespace RaceHorologyLib
       {
         string configJSON;
 
+        // An empty value in the DB means the global config shall be used explicitly,
+        // only fall back to the legacy config file if nothing has been stored in the DB yet
         string configJSONDB = _db.GetKeyValue(getRaceConfigKey());
-        if (!string.IsNullOrEmpty(configJSONDB))
+        if (configJSONDB != null)
           configJSON = configJSONDB;
         else
         {

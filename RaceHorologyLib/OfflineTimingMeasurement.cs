@@ -38,6 +38,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace RaceHorologyLib
@@ -54,7 +55,11 @@ namespace RaceHorologyLib
     void Disconnect();
 
     void StartGetTimingData();
-    IEnumerable<TimingData> TimingData();
+
+    /// <summary>
+    /// Returns the hand times. If cancelled, the enumeration ends without error; times returned so far remain valid.
+    /// </summary>
+    IEnumerable<TimingData> TimingData(CancellationToken cancellationToken = default);
   }
 
 
@@ -93,10 +98,10 @@ namespace RaceHorologyLib
     }
 
 
-    public IEnumerable<TimingData> TimingData()
+    public IEnumerable<TimingData> TimingData(CancellationToken cancellationToken = default)
     {
       string line;
-      while ((line = _file.ReadLine()) != null)
+      while (!cancellationToken.IsCancellationRequested && (line = _file.ReadLine()) != null)
       {
         var time = _parser.ParseTime(line);
 

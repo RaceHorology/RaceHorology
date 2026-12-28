@@ -1358,7 +1358,7 @@ namespace RaceHorologyLib
       var results = getView();
       var lr = results as System.Windows.Data.ListCollectionView;
       var row = -1;
-      if (results.Groups != null)
+      if (results?.Groups != null)
       {
         foreach (var group in results.Groups)
         {
@@ -1382,7 +1382,7 @@ namespace RaceHorologyLib
           breaks.Add(row);
         }
       }
-      else
+      else if (results != null)
       {
         int i = 0;
         foreach (var result in results.SourceCollection)
@@ -1725,6 +1725,195 @@ namespace RaceHorologyLib
     }
   }
 
+
+  /// <summary>
+  /// Lists all participants of a race grouped by club, e.g. for handing out and taking back the start numbers
+  /// </summary>
+  public class ClubRegistrationReport : PDFReport
+  {
+    Dictionary<string, int> _participantsPerClub = new Dictionary<string, int>();
+
+    public ClubRegistrationReport(Race race) : base(race)
+    {
+      WithRaceHeader = false;
+      OneGroupPerPage = true;
+    }
+
+    protected override void calcNumOptFields(string[] excludeFields = null)
+    {
+      base.calcNumOptFields(new[] { "Club", "Percentage" });
+    }
+
+    protected override string getReportName()
+    {
+      return "Vereinsmeldungen";
+    }
+
+
+    protected override string getTitle()
+    {
+      return "VEREINSMELDUNGEN";
+    }
+
+
+    static string clubName(RaceParticipant rp)
+    {
+      return rp.Club?.Trim() ?? string.Empty;
+    }
+
+    protected override ICollectionView getView()
+    {
+      var culture = StringComparer.CurrentCultureIgnoreCase;
+
+      // The groups appear in the order of their first item: clubs alphabetically, participants without club last,
+      // within a club by start number, participants without start number last
+      var participants = _race.GetParticipants()
+        .OrderBy(rp => clubName(rp) == string.Empty)
+        .ThenBy(rp => clubName(rp), culture)
+        .ThenBy(rp => rp.StartNumber == 0)
+        .ThenBy(rp => rp.StartNumber)
+        .ThenBy(rp => rp.Name, culture)
+        .ThenBy(rp => rp.Firstname, culture)
+        .ToList();
+
+      _participantsPerClub = participants
+        .GroupBy(rp => clubName(rp))
+        .ToDictionary(g => g.Key, g => g.Count());
+
+      var view = new System.Windows.Data.ListCollectionView(participants);
+      view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(null, new ClubNameConverter()));
+      return view;
+    }
+
+    class ClubNameConverter : System.Windows.Data.IValueConverter
+    {
+      public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+      {
+        return value is RaceParticipant rp ? clubName(rp) : string.Empty;
+      }
+
+      public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+      {
+        throw new NotImplementedException();
+      }
+    }
+
+
+    protected override float[] getTableColumnsWidths()
+    {
+      float[] columns = new float[5 + _nOptFields];
+      for (int i = 0; i < columns.Length; i++)
+        columns[i] = 1;
+
+      return columns;
+    }
+
+    protected override void addHeaderToTable(Table table)
+    {
+      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
+        .ConfigureHeaderCell()
+        .Add(createHeaderCellParagraphForTable("Stnr")));
+      if (_race.IsFieldActive("Code"))
+        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
+          .ConfigureHeaderCell()
+          .Add(createHeaderCellParagraphForTable("Code")));
+      table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
+        .ConfigureHeaderCell()
+        .Add(createHeaderCellParagraphForTable("Teilnehmer")));
+      if (_race.IsFieldActive("Year"))
+        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
+          .ConfigureHeaderCell()
+          .Add(createHeaderCellParagraphForTable("JG")));
+      if (_race.IsFieldActive("Nation"))
+        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
+          .ConfigureHeaderCell()
+          .Add(createHeaderCellParagraphForTable("VB")));
+      table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
+        .ConfigureHeaderCell()
+        .Add(createHeaderCellParagraphForTable("Klasse")));
+      if (_race.IsFieldActive("Points"))
+        table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
+          .ConfigureHeaderCell()
+          .Add(createHeaderCellParagraphForTable("Punkte")));
+      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
+        .ConfigureHeaderCell()
+        .Add(createHeaderCellParagraphForTable("Ausgegeben")));
+      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
+        .ConfigureHeaderCell()
+        .Add(createHeaderCellParagraphForTable("Rücknahme")));
+    }
+
+
+    protected override void addLineToTable(Table table, string group)
+    {
+      _participantsPerClub.TryGetValue(group ?? string.Empty, out int nParticipants);
+      string clubText = string.Format("{0} ({1} Teilnehmer)", string.IsNullOrEmpty(group) ? "ohne Verein" : group, nParticipants);
+
+      table.AddCell(new Cell(1, 1)
+        .SetBorder(Border.NO_BORDER)
+        .SetBorderTop(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThick))
+        .SetBorderBottom(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThick))
+        );
+
+      table.AddCell(new Cell(1, 4 + _nOptFields)
+        .SetBorder(Border.NO_BORDER)
+        .SetBorderTop(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThick))
+        .SetBorderBottom(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThick))
+        .Add(new Paragraph(clubText)
+          .SetPaddingTop(6)
+          .SetFont(_pdfHelper.GetFont(RHFont.Bold)).SetFontSize(10)));
+    }
+
+    protected override void addCommentLineToTable(Table table, string comment)
+    {
+      table.AddCell(new Cell(1, 1)
+        .SetBorder(Border.NO_BORDER)
+        );
+
+      table.AddCell(new Cell(1, 4 + _nOptFields)
+        .SetBorder(Border.NO_BORDER)
+        .Add(new Paragraph(comment)
+          .SetFont(_pdfHelper.GetFont(RHFont.Oblique)).SetFontSize(10)));
+    }
+
+
+    protected override bool addLineToTable(Table table, object data, int i = 0)
+    {
+      RaceParticipant rp = data as RaceParticipant;
+      if (rp == null)
+        return false;
+
+      Color bgColor = ColorConstants.WHITE;
+      if (i % 2 == 1)
+        bgColor = PDFHelper.ColorRHBG1;
+
+      // Startnumber
+      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createCellParagraphForTable(formatStartNumber(rp.StartNumber))));
+      // Code
+      if (_race.IsFieldActive("Code"))
+        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(rp.Participant.CodeOrSvId)));
+      // Name
+      table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(rp.Fullname)));
+      // Year
+      if (_race.IsFieldActive("Year"))
+        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(string.Format("{0}", rp.Year))));
+      // VB
+      if (_race.IsFieldActive("Nation"))
+        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(rp.Nation)));
+      // Class
+      table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(rp.Class?.Name)));
+      // Points
+      if (_race.IsFieldActive("Points"))
+        table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createCellParagraphForTable(formatPoints(rp.Points))));
+      // Empty slots to tick off the handed out and the returned start number, indented to be recognizable as separate fields
+      for (int slot = 0; slot < 2; slot++)
+        table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor)
+          .Add(createCellParagraphForTable("\u00A0").SetMarginLeft(12).SetBorderBottom(new DottedBorder(1F))));
+
+      return true;
+    }
+  }
+
   public class TimerReport : PDFReport
   {
     RaceRun _raceRun;
@@ -2044,7 +2233,10 @@ namespace RaceHorologyLib
         if (itemsToPrint.Count == 0)
           return table;
 
-        addSubHeaderToTable(table, string.Format("Anwendung der Penaltyzeit im {0}. Durchgang", rr.Run));
+        var heading = rvp.Mode == PenaltyRaceRunResultViewProvider.EMode.WorstPlusSeconds
+          ? "Anwendung der Sollzeit im {0}. Durchgang"
+          : "Anwendung der Penaltyzeit im {0}. Durchgang";
+        addSubHeaderToTable(table, string.Format(heading, rr.Run));
 
         int i = 0;
         foreach (var item in itemsToPrint)
@@ -3338,7 +3530,8 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _race.GetTeamResultsViewProvider().GetView();
+      // No team scoring configured => no provider
+      return _race.GetTeamResultsViewProvider()?.GetView();
     }
 
 
@@ -3552,6 +3745,8 @@ namespace RaceHorologyLib
     protected override Table getResultsTable(List<int> breaks)
     {
       Table table = base.getResultsTable(breaks);
+      if (_race.GetTeamResultsViewProvider() == null)
+        addCommentLineToTable(table, "Keine Mannschaftswertung konfiguriert");
       return table;
     }
 

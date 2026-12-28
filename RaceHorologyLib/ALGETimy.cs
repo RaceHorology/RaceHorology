@@ -38,6 +38,7 @@ using System.Collections.Generic;
 using System.IO.Ports;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace RaceHorologyLib
@@ -83,10 +84,13 @@ namespace RaceHorologyLib
     }
 
 
-    public IEnumerable<TimingData> TimingData()
+    public IEnumerable<TimingData> TimingData(CancellationToken cancellationToken = default)
     {
       do
       {
+        if (cancellationToken.IsCancellationRequested)
+          break;
+
         try
         {
           string dataLine = _serialPort.ReadLine();

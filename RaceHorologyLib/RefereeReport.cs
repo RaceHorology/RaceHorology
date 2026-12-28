@@ -13,15 +13,10 @@ namespace RaceHorologyLib
   {
     private RefereeReportItems report;
 
-    RaceRun _raceRun;
-    public RefereeReport(RaceRun rr)
-      : base(rr.GetRace())
+    public RefereeReport(Race race)
+      : base(race)
     {
-      _raceRun = rr;
-
-      Race r = rr.GetRace();
-      report = r.GetDataModel().GetDB().GetRefereeReport(r);
-
+      report = race.GetDataModel().GetDB().GetRefereeReport(race);
     }
 
     protected override ReportHeader createHeader()
