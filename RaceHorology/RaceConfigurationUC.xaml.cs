@@ -80,6 +80,7 @@ namespace RaceHorology
       cmbConfigPenalty.Items.Clear();
       cmbConfigPenalty.Items.Add(new CBItem { Text = "Bestzeit + Sekunden", Value = RaceConfiguration.EPenaltyMode.BestPlusSeconds });
       cmbConfigPenalty.Items.Add(new CBItem { Text = "Bestzeit + Prozent", Value = RaceConfiguration.EPenaltyMode.BestPlusPercentage });
+      cmbConfigPenalty.Items.Add(new CBItem { Text = "Sollzeit: Schlechteste Zeit + Sekunden", Value = RaceConfiguration.EPenaltyMode.WorstPlusSeconds });
 
       // Result
       UiUtilities.FillGrouping(cmbConfigErgebnisGrouping, null, raceConfig.ActiveFields);
