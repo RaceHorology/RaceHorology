@@ -91,10 +91,11 @@ von anderen Rechnern erreichbar (unter Windows muss die Firewall den Port freige
 | `RHLive__RequestTimeoutSeconds` | Wartezeit auf eine Antwort von Race Horology | `10` |
 | `RHLive__MinRefreshIntervalMilliseconds` | Mindestabstand zweier Anfragen derselben Liste | `1000` |
 | `RHLive__MaxRequestsPerSecond` | Höchstzahl der Anfragen pro Sekunde und Veranstaltung an Race Horology | `20` |
+| `RHLive__TrustForwardedHeaders` | `true`, wenn der Server nur über einen Reverse-Proxy erreichbar ist (wertet `X-Forwarded-*` aus) | `false` (`true` in `deploy/docker-compose.yml`) |
 
 Ohne Caddy: Der Container lauscht auf Port 8080 (HTTP). Ein anderer Reverse-Proxy muss WebSockets weiterleiten und
-`X-Forwarded-For`/`-Proto`/`-Host` setzen. Der Server vertraut diesen Headern und darf deshalb nicht direkt aus dem
-Internet erreichbar sein.
+`X-Forwarded-For`/`-Proto`/`-Host` setzen; dazu `RHLive__TrustForwardedHeaders=true` setzen. Der Server vertraut diesen
+Headern dann und darf nicht direkt erreichbar sein.
 
 ## Datenschutz
 

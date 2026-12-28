@@ -90,7 +90,7 @@ builder.Services.AddOptions<KeyManagementOptions>()
   .Configure<IOptions<LiveServerOptions>, IWebHostEnvironment, ILoggerFactory>((o, live, env, loggerFactory) =>
     o.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(ResolveDataDir(live.Value, env), "keys")), loggerFactory));
 
-// Runs behind a reverse proxy (Caddy) that terminates HTTPS
+// Behind a reverse proxy (Caddy) that terminates HTTPS; only used with TrustForwardedHeaders
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
   o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
@@ -128,7 +128,9 @@ var app = builder.Build();
     logger.LogWarning("The admin area is disabled; set RHLive__AdminPassword to enable it");
 }
 
-app.UseForwardedHeaders();
+// Without a proxy, everybody could send these headers, e.g. to get around the limit of login attempts
+if (app.Services.GetRequiredService<IOptions<LiveServerOptions>>().Value.TrustForwardedHeaders)
+  app.UseForwardedHeaders();
 app.Use((context, next) =>
 {
   // Names of the participants shall not show up in search engines

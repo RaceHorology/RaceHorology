@@ -292,6 +292,26 @@ public class LiveServerTests
     Assert.Equal("2", (await request).Body);
   }
 
+  [Theory]
+  [InlineData(false, HttpStatusCode.TooManyRequests)]
+  [InlineData(true, HttpStatusCode.BadRequest)]
+  public async Task LoginLimit_IgnoresForwardedForByDefault(bool trust, HttpStatusCode expected)
+  {
+    using var factory = new LiveServerFactory();
+    using var app = factory.WithWebHostBuilder(b => b.UseSetting("RHLive:TrustForwardedHeaders", trust.ToString()));
+    var client = app.CreateClient();
+
+    HttpResponseMessage response = null!;
+    for (int i = 1; i <= 6; i++)
+    {
+      var request = new HttpRequestMessage(HttpMethod.Post, "admin/login");
+      request.Headers.Add("X-Forwarded-For", "10.0.0." + i);
+      response = await client.SendAsync(request);
+    }
+    // 400: passed the limit, but without an antiforgery token
+    Assert.Equal(expected, response.StatusCode);
+  }
+
   [Fact]
   public async Task Viewer_Init_ReplaysCurrentState()
   {

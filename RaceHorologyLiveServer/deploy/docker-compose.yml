@@ -11,6 +11,7 @@ services:
     environment:
       RHLive__AdminPassword: ${RHLIVE_ADMIN_PASSWORD:?RHLIVE_ADMIN_PASSWORD in .env setzen}
       RHLive__PublicUrl: https://${RHLIVE_DOMAIN:?RHLIVE_DOMAIN in .env setzen}
+      RHLive__TrustForwardedHeaders: "true"
     volumes:
       - relay-data:/data
     # Only reachable through Caddy (the relay trusts the X-Forwarded-* headers)

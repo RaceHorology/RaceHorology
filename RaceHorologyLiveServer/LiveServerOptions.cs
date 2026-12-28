@@ -63,6 +63,9 @@ public class LiveServerOptions
   /// <summary>Maximum number of requests per second and event to Race Horology, for all lists and viewers together</summary>
   public int MaxRequestsPerSecond { get; set; } = 20;
 
+  /// <summary>Trust the X-Forwarded-* headers; only enable it if the server is exclusively reachable through a reverse proxy</summary>
+  public bool TrustForwardedHeaders { get; set; }
+
   public string ViewerRootPath(IHostEnvironment env) => Path.GetFullPath(Path.Combine(env.ContentRootPath, ViewerRoot));
 
   public string BaseUrl(HttpRequest request) =>
