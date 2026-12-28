@@ -135,7 +135,8 @@ app.Use((context, next) =>
   context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
   return next(context);
 });
-app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+// The timeout detects connections that were lost without being closed, e.g. a timing PC without network
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(15) });
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

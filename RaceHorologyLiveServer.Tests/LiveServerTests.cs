@@ -39,6 +39,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RaceHorologyLiveServer;
@@ -65,6 +66,7 @@ public sealed class LiveServerFactory(bool createViewer = true) : WebApplication
     builder.UseSetting("RHLive:AdminPassword", "secret");
     builder.UseSetting("RHLive:PublicUrl", "https://live.example.org");
     builder.UseSetting("RHLive:MinRefreshIntervalMilliseconds", "200");
+    builder.UseSetting("RHLive:RequestTimeoutSeconds", "1");
   }
 
   public EventStore Store => Services.GetRequiredService<EventStore>();
@@ -236,6 +238,34 @@ public class LiveServerTests
     }
     Assert.All(await all, r => Assert.Equal("2", r.Body));
     Assert.InRange(channel.ForwardedRequests, 2, 4);
+  }
+
+  [Fact]
+  public async Task SilentPublisher_LastAnswerIsReturned_ButNotCached()
+  {
+    using var factory = new LiveServerFactory();
+    var publisher = await ConnectPublisherAsync(factory, factory.Store.Create(Slug, "Kreismeisterschaft"));
+    var channel = factory.Channel(Slug);
+    const string path = "/api/v0.1/races//resultlist";
+
+    var request = channel.GetAsync(path);
+    var get = await publisher.ReceiveAsync("get");
+    await publisher.RespondAsync(get.GetProperty("id").GetInt32(), "1");
+    await request;
+
+    await publisher.SendLiveAsync("""{"type":"raceresult","data":{}}""");
+    await WaitUntilAsync(() => channel.LiveMessagesReceived == 1);
+
+    // No answer (timeout: 1 s)
+    var result = await channel.GetAsync(path);
+    Assert.Equal(StatusCodes.Status200OK, result.Status);
+    Assert.Equal("1", result.Body);
+
+    await publisher.ReceiveAsync("get");
+    request = channel.GetAsync(path);
+    get = await publisher.ReceiveAsync("get");
+    await publisher.RespondAsync(get.GetProperty("id").GetInt32(), "2");
+    Assert.Equal("2", (await request).Body);
   }
 
   [Fact]

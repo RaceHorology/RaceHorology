@@ -47,6 +47,9 @@ public record ApiResult(int Status, string Body)
 {
   public static readonly ApiResult Offline = new(StatusCodes.Status503ServiceUnavailable, "Die Zeitnahme ist derzeit nicht verbunden.");
   public static readonly ApiResult Timeout = new(StatusCodes.Status504GatewayTimeout, "Die Zeitnahme hat nicht rechtzeitig geantwortet.");
+
+  /// <summary>An older answer, because Race Horology could not be asked; not cached</summary>
+  public bool Stale { get; init; }
 }
 
 /// <summary>
@@ -437,7 +440,7 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
         return Task.FromResult(_lastGood.GetValueOrDefault(path) ?? ApiResult.Offline);
 
       _cache.TryGetValue(path, out var entry);
-      if (entry != null && entry.Generation == _generation && !(entry.Result.IsCompleted && entry.Result.Result.Status != StatusCodes.Status200OK))
+      if (entry != null && entry.Generation == _generation && !(entry.Result.IsCompleted && (entry.Result.Result.Status != StatusCodes.Status200OK || entry.Result.Result.Stale)))
         return entry.Result;
 
       var now = DateTimeOffset.UtcNow;
@@ -476,7 +479,7 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
     {
       publisher = _publisher;
       if (publisher == null)
-        return _lastGood.GetValueOrDefault(path) ?? ApiResult.Offline;
+        return LastGoodOr(path, ApiResult.Offline);
       id = Interlocked.Increment(ref _nextRequestId);
     }
 
@@ -491,20 +494,27 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
         lock (_lock)
           _lastGood[path] = result;
       }
-      return result;
+      // Disconnected while waiting
+      return result == ApiResult.Offline ? LastGoodOr(path, result) : result;
     }
     catch (TimeoutException)
     {
-      return ApiResult.Timeout;
+      return LastGoodOr(path, ApiResult.Timeout);
     }
     catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
     {
-      return ApiResult.Offline;
+      return LastGoodOr(path, ApiResult.Offline);
     }
     finally
     {
       _pending.TryRemove(id, out _);
     }
+  }
+
+  ApiResult LastGoodOr(string path, ApiResult error)
+  {
+    lock (_lock)
+      return _lastGood.TryGetValue(path, out var result) ? result with { Stale = true } : error;
   }
 
   void FailPendingRequests()
