@@ -87,6 +87,13 @@ namespace RaceHorology
       });
       items.Add(new ReportItem
       {
+        Text = "Vereinsmeldungen",
+        NeedsRaceRun = false,
+        CreateReport = (r, rr) => { return new ClubRegistrationReport(r); },
+        UserControl = () => new StdListPrintUC(false)
+      });
+      items.Add(new ReportItem
+      {
         Text = "Teilergebnisliste",
         NeedsRaceRun = true,
         CreateReport = (r, rr) => { return new RaceRunResultReport(rr); },
@@ -103,7 +110,7 @@ namespace RaceHorology
       items.Add(new ReportItem { Text = "Urkunden", NeedsRaceRun = false, CreateReport = (r, rr) => { return new Certificates(r, 10); }, UserControl = () => new CertificatesPrintUC() });
       items.Add(new ReportItem { Text = "Zeitnehmer Checkliste", NeedsRaceRun = true, CreateReport = (r, rr) => { return (rr.Run == 1) ? (IPDFReport)new TimerReport(rr) : (IPDFReport)new TimerReport(rr); } });
       items.Add(new ReportItem { Text = "Schiedsrichter Protokoll", NeedsRaceRun = true, CreateReport = (r, rr) => { return new RefereeProtocol(rr); } });
-      items.Add(new ReportItem { Text = "Schiedsrichterbericht", NeedsRaceRun = true, CreateReport = (r, rr) => { return new RefereeReport(rr); } });
+      items.Add(new ReportItem { Text = "Schiedsrichterbericht", NeedsRaceRun = false, CreateReport = (r, rr) => { return new RefereeReport(r); } });
 
       cmbReport.ItemsSource = items;
       cmbReport.SelectedIndex = 0;

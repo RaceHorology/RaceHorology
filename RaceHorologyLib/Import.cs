@@ -78,20 +78,11 @@ namespace RaceHorologyLib
 
     public ImportReader(string path)
     {
-      IExcelDataReader reader;
-
-      if (txtExtensions.Contains(System.IO.Path.GetExtension(path).ToLower()))
+      using (var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+      using (IExcelDataReader reader = txtExtensions.Contains(System.IO.Path.GetExtension(path).ToLower())
+        ? ExcelReaderFactory.CreateCsvReader(stream)
+        : ExcelReaderFactory.CreateReader(stream))
       {
-        // CSV File
-        var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        reader = ExcelReaderFactory.CreateCsvReader(stream);
-        _dataSet = reader.AsDataSet(new ExcelDataSetConfiguration() { ConfigureDataTable = (tableReader) => new ExcelDataTableConfiguration() { UseHeaderRow = true } });
-      }
-      else
-      {
-        // Excel
-        var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        reader = ExcelReaderFactory.CreateReader(stream);
         _dataSet = reader.AsDataSet(new ExcelDataSetConfiguration() { ConfigureDataTable = (tableReader) => new ExcelDataTableConfiguration() { UseHeaderRow = true } });
       }
 

@@ -170,6 +170,32 @@ namespace RaceHorologyLibTest
 
 
     /// <summary>
+    /// Cancelling ends the enumeration without error; the times read so far are kept.
+    /// </summary>
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\HandTime\--Handzeit-Start.txt")]
+    public void ReadFromFile_Cancel()
+    {
+      using (FromFileHandTiming ht = new FromFileHandTiming(@"--Handzeit-Start.txt"))
+      {
+        ht.Connect();
+
+        var cts = new CancellationTokenSource();
+        var times = new List<TimingData>();
+        foreach (var t in ht.TimingData(cts.Token))
+        {
+          times.Add(t);
+          if (times.Count == 2)
+            cts.Cancel();
+        }
+
+        Assert.AreEqual(2, times.Count);
+        Assert.AreEqual(new TimeSpan(0, 9, 32, 56, 300), times[1].Time);
+      }
+    }
+
+
+    /// <summary>
     /// Tests the automatic correlation of hand timestamps with start/finish time stamps
     /// </summary>
     [TestMethod]

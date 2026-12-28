@@ -384,7 +384,17 @@ namespace RaceHorologyLib
     }
 
 
-    private void fillGroup2Particpant()
+    /// <summary>
+    /// Builds the groups again from the current participants of the race (e.g. after participants were added
+    /// or their class changed). The current group stays selected if it still exists.
+    /// </summary>
+    public void UpdateGroups()
+    {
+      fillGroup2Particpant(keepCurrentGroup: true);
+    }
+
+
+    private void fillGroup2Particpant(bool keepCurrentGroup = false)
     {
       _group2participant.Clear();
 
@@ -404,7 +414,8 @@ namespace RaceHorologyLib
       if (handler != null)
         handler.Invoke(this, new EventArgs());
 
-      SwitchToFirstGroup();
+      if (!keepCurrentGroup || _currentGroup == null || !_group2participant.ContainsKey(_currentGroup))
+        SwitchToFirstGroup();
     }
 
 

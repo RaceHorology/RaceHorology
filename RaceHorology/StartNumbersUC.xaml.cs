@@ -127,6 +127,9 @@ namespace RaceHorology
 
         SetupDefaults();
 
+        // Participants or their classes may have changed while the tab was hidden
+        _rpSelector.UpdateGroups();
+
         OnWorkspaceChanged(this, null);
         OnCurrentGroupChangedHandler(this, null);
         OnNextStartnumberChanged(this, null);

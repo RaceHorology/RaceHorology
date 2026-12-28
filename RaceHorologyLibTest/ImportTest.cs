@@ -160,6 +160,27 @@ namespace RaceHorologyLibTest
       }
     }
 
+    /// <summary>
+    /// Some exporters write an SST (shared string table) header declaring more unique strings
+    /// than actually stored; Excel tolerates this, ExcelDataReader &lt; 3.7 failed with "Bad SST format".
+    /// </summary>
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\Import\Teilnehmer_V1_202001301844.xls")]
+    [DeploymentItem(@"TestDataBases\Import\Teilnehmer_V1_202001301844_sst_count_mismatch.xls")]
+    public void ReadXlsWithSSTUniqueCountMismatch()
+    {
+      var irShall = new ImportReader(@"Teilnehmer_V1_202001301844.xls");
+      var ir = new ImportReader(@"Teilnehmer_V1_202001301844_sst_count_mismatch.xls");
+
+      CollectionAssert.AreEqual(irShall.Columns, ir.Columns);
+
+      var rowsShall = irShall.Data.Tables[0].Rows;
+      var rows = ir.Data.Tables[0].Rows;
+      Assert.AreEqual(rowsShall.Count, rows.Count);
+      for (int i = 0; i < rowsShall.Count; i++)
+        CollectionAssert.AreEqual(rowsShall[i].ItemArray, rows[i].ItemArray);
+    }
+
     [TestMethod]
     public void ImportResultsClass()
     {
