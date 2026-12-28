@@ -313,6 +313,32 @@ namespace RaceHorologyLibTest
       }
     }
 
+    /// <summary>
+    /// The settings are stored per race type and survive the deletion of the race
+    /// </summary>
+    [TestMethod]
+    public void Manager_StartsClientOfRecreatedRace()
+    {
+      var dm = createDataModel();
+      Race race = dm.GetCurrentRace();
+      using (var relay = new TestRelay())
+      {
+        string keyText = LiveRelayConnectionKey.Create(relay.Key.EventUrl, relay.Key.Token);
+        new LiveRelaySettings { Enabled = true, ConnectionKey = keyText }.Save(dm.GetDB(), race);
+
+        using (var manager = new LiveRelayManager(dm))
+        {
+          Assert.IsNotNull(manager.Get(race));
+
+          dm.RemoveRace(race);
+          Assert.IsNull(manager.Get(race));
+
+          Race recreated = dm.AddRace(new Race.RaceProperties { RaceType = Race.ERaceType.GiantSlalom, Runs = 2 });
+          Assert.IsNotNull(manager.Get(recreated));
+        }
+      }
+    }
+
     [TestMethod]
     public void Client_RejectedKey_IsReported()
     {

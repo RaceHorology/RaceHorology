@@ -707,7 +707,7 @@ namespace RaceHorologyLib
   /// The live relay clients of all races of an event file; call from the UI thread.
   /// </summary>
   /// <remarks>
-  /// Starts the clients of all races with enabled settings, stops the client of a race that is removed.
+  /// Starts the clients of all races with enabled settings, also of races added later, and stops the client of a race that is removed.
   /// </remarks>
   public class LiveRelayManager : IDisposable
   {
@@ -781,6 +781,11 @@ namespace RaceHorologyLib
           stop(race);
           Changed?.Invoke(this, race);
         }
+
+      // The settings are stored per race type, i.e. a race that is created again may already have some
+      if (e.NewItems != null)
+        foreach (var race in e.NewItems.OfType<Race>())
+          Apply(race);
     }
 
     public void Dispose()
