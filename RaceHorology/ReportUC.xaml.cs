@@ -87,6 +87,13 @@ namespace RaceHorology
       });
       items.Add(new ReportItem
       {
+        Text = "Vereinsmeldungen",
+        NeedsRaceRun = false,
+        CreateReport = (r, rr) => { return new ClubRegistrationReport(r); },
+        UserControl = () => new StdListPrintUC(false)
+      });
+      items.Add(new ReportItem
+      {
         Text = "Teilergebnisliste",
         NeedsRaceRun = true,
         CreateReport = (r, rr) => { return new RaceRunResultReport(rr); },
