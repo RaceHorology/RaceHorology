@@ -206,6 +206,39 @@ public class LiveServerTests
   }
 
   [Fact]
+  public async Task RequestsDuringManyLiveMessages_AreCombined()
+  {
+    using var factory = new LiveServerFactory();
+    var publisher = await ConnectPublisherAsync(factory, factory.Store.Create(Slug, "Kreismeisterschaft"));
+    var channel = factory.Channel(Slug);
+    const string path = "/api/v0.1/races//resultlist";
+
+    var first = channel.GetAsync(path);
+    var get = await publisher.ReceiveAsync("get");
+    await publisher.RespondAsync(get.GetProperty("id").GetInt32(), "1");
+    await first;
+
+    var requests = new List<Task<ApiResult>>();
+    for (int i = 1; i <= 10; i++)
+    {
+      await publisher.SendLiveAsync("""{"type":"raceresult","data":{}}""");
+      await WaitUntilAsync(() => channel.LiveMessagesReceived == i);
+      requests.Add(channel.GetAsync(path));
+    }
+
+    // Answers until all are done; one request per message would need 10
+    var all = Task.WhenAll(requests);
+    while (!all.IsCompleted)
+    {
+      get = await publisher.ReceiveAsync("get");
+      await publisher.RespondAsync(get.GetProperty("id").GetInt32(), "2");
+      await Task.WhenAny(all, Task.Delay(100));
+    }
+    Assert.All(await all, r => Assert.Equal("2", r.Body));
+    Assert.InRange(channel.ForwardedRequests, 2, 4);
+  }
+
+  [Fact]
   public async Task Viewer_Init_ReplaysCurrentState()
   {
     using var factory = new LiveServerFactory();

@@ -441,6 +441,13 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
         return entry.Result;
 
       var now = DateTimeOffset.UtcNow;
+      if (entry != null && entry.StartedAt > now)
+      {
+        // Not requested yet, so its answer will include the latest changes
+        _cache[path] = entry with { Generation = _generation };
+        return entry.Result;
+      }
+
       var delay = TimeSpan.Zero;
       if (entry != null)
       {
