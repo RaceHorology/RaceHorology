@@ -506,7 +506,7 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
     {
       return LastGoodOr(path, ApiResult.Timeout);
     }
-    catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+    catch (Exception ex) when (IsSendFailure(ex))
     {
       return LastGoodOr(path, ApiResult.Offline);
     }
@@ -536,6 +536,10 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
     return ++_requestsInWindow <= options.MaxRequestsPerSecond;
   }
 
+  // An aborted socket may also end a pending SendAsync() with an OperationCanceledException
+  static bool IsSendFailure(Exception ex) =>
+    ex is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException or IOException;
+
   void FailPendingRequests()
   {
     foreach (var id in _pending.Keys)
@@ -561,7 +565,7 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
     {
       await publisher.SendAsync(JsonSerializer.Serialize(new { op = "stats", viewers }));
     }
-    catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+    catch (Exception ex) when (IsSendFailure(ex))
     {
     }
   }
@@ -590,12 +594,22 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
 /// <summary>
 /// Tells Race Horology how many viewers are connected
 /// </summary>
-public class ViewerStatsService(EventHub hub) : BackgroundService
+public class ViewerStatsService(EventHub hub, ILogger<ViewerStatsService> logger) : BackgroundService
 {
   protected override async Task ExecuteAsync(CancellationToken stoppingToken)
   {
     using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
     while (await timer.WaitForNextTickAsync(stoppingToken))
-      await hub.ReportViewersAsync();
+    {
+      try
+      {
+        await hub.ReportViewersAsync();
+      }
+      catch (Exception ex)
+      {
+        // An unhandled exception would stop the whole server
+        logger.LogWarning(ex, "Reporting the number of viewers failed");
+      }
+    }
   }
 }
