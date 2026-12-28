@@ -122,7 +122,10 @@ namespace RaceHorologyLib
     public uint SetNextStartNumber(uint sn)
     {
       if (sn >= determineNextFreeStartNumber())
+      {
+        while (_snsNotToAssign.Contains(sn)) sn++;
         NextFreeStartNumber = sn;
+      }
 
       return NextFreeStartNumber;
     }
@@ -132,6 +135,9 @@ namespace RaceHorologyLib
     {
       _snsNotToAssign.Clear();
       _snsNotToAssign.AddRange(sns);
+      var next = Math.Max(NextFreeStartNumber, determineNextFreeStartNumber());
+      while (_snsNotToAssign.Contains(next)) next++;
+      NextFreeStartNumber = next;
     }
 
 
@@ -541,6 +547,11 @@ namespace RaceHorologyLib
 
       bool hasPoints(RaceParticipant p) { return 0.0 <= p.Points && p.Points < 9999.9; }
 
+      if (_groupProperty == "Participant.Team.Group")
+      {
+        assignTeamGroupParticipants(participants);
+        return;
+      }
       var wcParticipants = participants.ToList();
 
       // Split between participants with points and without
@@ -576,6 +587,29 @@ namespace RaceHorologyLib
       assignParticipantsRandomly(participantWithoutPoints);
     }
 
+
+    private void assignTeamGroupParticipants(List<RaceParticipant> participants)
+    {
+      // Each team sends one runner per round; youngest (largest birth year) first.
+      // A runner without a team is a singleton in the unassigned group.
+      var teams = participants.Where(p => !_snAssignment.IsAssigned(p))
+        .GroupBy(p => (object)p.Team ?? p).Select(g => g.ToList()).ToList();
+      while (teams.Count > 0)
+      {
+        var round = teams.ToList();
+        while (round.Count > 0)
+        {
+          int index = _random.Next(round.Count);
+          var team = round[index];
+          round.RemoveAt(index);
+          uint youngest = team.Max(p => p.Year);
+          var runner = pickRandomParticipant(team.Where(p => p.Year == youngest).ToList());
+          assignParticipant(runner);
+          team.Remove(runner);
+          if (team.Count == 0) teams.Remove(team);
+        }
+      }
+    }
 
     private void assignParticipantsRandomly(List<RaceParticipant> participants)
     {

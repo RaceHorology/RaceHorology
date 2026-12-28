@@ -35,6 +35,7 @@
 
 using System;
 using System.Text;
+using System.Linq;
 using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using RaceHorologyLib;
@@ -2716,6 +2717,49 @@ namespace RaceHorologyLibTest
     }
 
 
+    [TestMethod]
+    public void ClubTeams_UpdateExistingTeamResults()
+    {
+      var tg = new TestDataGenerator();
+      var dm = tg.Model;
+      var race = dm.GetRace(0);
+      var oldTeam = new Team("1", null, "Bisheriges Team", 1);
+      dm.GetTeams().Add(oldTeam);
+      var participant = tg.createRaceParticipant();
+      participant.Participant.Club = "SC Neu";
+      participant.Participant.Team = oldTeam;
+      race.GetRun(0).SetRunTime(participant, TimeSpan.FromSeconds(30));
+
+      var teamVP = new TeamRaceResultViewProvider(new TeamRaceResultConfig
+      {
+        Modus = PointOrTime.Time,
+        NumberOfMembersMin = 1,
+        NumberOfMembersMax = 1
+      });
+      teamVP.Init(race, dm);
+      List<TeamResultViewItem> teams() => new List<TeamResultViewItem>(
+        System.Linq.Enumerable.OfType<TeamResultViewItem>(teamVP.GetView().SourceCollection));
+
+      Assert.AreEqual(1, teams().Count);
+      Assert.AreSame(oldTeam, teams()[0].Team);
+      uint startNumber = participant.StartNumber;
+
+      ClubTeamAssignment.Apply(dm, true);
+
+      Assert.AreEqual(1, teams().Count);
+      Assert.AreSame(participant.Team, teams()[0].Team);
+      Assert.AreEqual("SC Neu", teams()[0].Team.Name);
+      Assert.AreEqual(TimeSpan.FromSeconds(30), teams()[0].TotalTime);
+      Assert.AreEqual(TimeSpan.FromSeconds(30), race.GetRun(0).GetRunResult(participant).Runtime);
+      Assert.AreEqual(startNumber, participant.StartNumber);
+
+      teamVP.Dispose();
+      participant.Participant.Club = "SC Danach";
+      ClubTeamAssignment.Apply(dm, true);
+      Assert.AreEqual("SC Neu", teams()[0].Team.Name);
+    }
+
+
     /// <summary>
     /// Team results in points mode must get positions based on the points (more points = better)
     /// </summary>
@@ -3323,5 +3367,684 @@ namespace RaceHorologyLibTest
       Assert.AreEqual(3U, results[3].Participant.StartNumber);
       Assert.AreEqual(4U, results[4].Participant.StartNumber);
     }
+
+    [TestMethod]
+    public void TeamTime_PenaltyDoesNotCountAsRunner_AndInvalidResultsExcluded()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var team = new Team("1", null, "A", 1);
+      var men = Enumerable.Range(0, 3).Select(i => tg.createRaceParticipant(cat: tg.findCat('M'))).ToList();
+      foreach (var p in men) p.Participant.Team = team;
+      var run = race.GetRun(0);
+      run.SetRunTime(men[0], TimeSpan.FromSeconds(10));
+      run.SetRunTime(men[1], TimeSpan.FromSeconds(20));
+      run.SetResultCode(men[2], RunResult.EResultCode.DIS);
+      var config = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 2,
+        Penalty_NumberOfMembersMinDifferentSex = 1, Penalty_TimeInSeconds = 5 };
+      using (var vp = new TeamRaceResultViewProvider(config))
+      {
+        vp.Init(race, tg.Model);
+        var result = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.AreEqual(TimeSpan.FromSeconds(35), result.TotalTime);
+        Assert.AreEqual(2, result.ScoredMemberCount);
+        Assert.AreEqual(1, result.RaceResults.OfType<TeamResultPenaltyItem>().Count());
+        Assert.IsFalse(result.RaceResults.OfType<TeamParticipantItem>().Single(p => p.Participant == men[2]).Consider);
+        run.SetResultCode(men[1], RunResult.EResultCode.DIS);
+        Assert.IsNull(result.TotalTime);
+        Assert.AreEqual(0U, result.Position);
+      }
+    }
+
+    [TestMethod]
+    public void TeamTime_QuotaAndManualSelectionPersistAcrossProviderRebuild()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var team = new Team("1", null, "A", 1);
+      var a = tg.createRaceParticipant(cat: tg.findCat('M'));
+      var b = tg.createRaceParticipant(cat: tg.findCat('M'));
+      var c = tg.createRaceParticipant(cat: tg.findCat('W'));
+      var d = tg.createRaceParticipant(cat: tg.findCat('W'));
+      var runners = new[] { a, b, c, d };
+      for (int i = 0; i < runners.Length; i++)
+      {
+        runners[i].Participant.Team = team;
+        race.GetRun(0).SetRunTime(runners[i], TimeSpan.FromSeconds(10 + i));
+      }
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMin = 2,
+        NumberOfMembersMax = 2, GenderMode = TeamGenderMode.Mixed, Penalty_TimeInSeconds = 10 };
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var t = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.AreEqual(TimeSpan.FromSeconds(22), t.TotalTime);
+        t.RaceResults.OfType<TeamParticipantItem>().Single(p => p.Participant == c).ConsiderOverride = false;
+        Assert.AreEqual(TimeSpan.FromSeconds(23), t.TotalTime);
+      }
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var t = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        var cItem = t.RaceResults.OfType<TeamParticipantItem>().Single(p => p.Participant == c);
+        Assert.AreEqual(false, cItem.ConsiderOverride);
+        Assert.AreEqual(TimeSpan.FromSeconds(23), t.TotalTime);
+        cItem.ConsiderOverride = null;
+        Assert.AreEqual(TimeSpan.FromSeconds(22), t.TotalTime);
+      }
+    }
+
+    [TestMethod]
+    public void TeamTime_TiesAndVariableMemberCounts()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var a = new Team("1", null, "A", 1);
+      var b = new Team("2", null, "B", 2);
+      var c = new Team("3", null, "C", 3);
+      var runners = new[] { tg.createRaceParticipant(cat: tg.findCat('W')), tg.createRaceParticipant(cat: tg.findCat('M')),
+        tg.createRaceParticipant(cat: tg.findCat('W')), tg.createRaceParticipant(cat: tg.findCat('M')), tg.createRaceParticipant() };
+      var teams = new[] { a, a, b, b, c };
+      var times = new[] { 20, 20, 15, 25, 5 };
+      for (int i = 0; i < runners.Length; i++)
+      {
+        runners[i].Participant.Team = teams[i];
+        race.GetRun(0).SetRunTime(runners[i], TimeSpan.FromSeconds(times[i]));
+      }
+      foreach (var tie in new[] { TeamTieBreak.SharedRank, TeamTieBreak.BestIndividual, TeamTieBreak.BestWomanThenMan })
+      {
+        using (var vp = new TeamRaceResultViewProvider(new TeamRaceResultConfig { Modus = PointOrTime.Time,
+          NumberOfMembersMin = 1, NumberOfMembersMax = 2, TieBreak = tie }))
+        {
+          vp.Init(race, tg.Model);
+          var results = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().ToList();
+          Assert.AreEqual(3U, results[2].Position);
+          Assert.AreSame(c, results[2].Team);
+          Assert.AreEqual(1U, results[0].Position);
+          Assert.AreEqual(tie == TeamTieBreak.SharedRank ? 1U : 2U, results[1].Position);
+          if (tie != TeamTieBreak.SharedRank) Assert.AreSame(b, results[0].Team);
+        }
+      }
+    }
+
+    [TestMethod]
+    public void TeamConfiguration_CopyCompareAndMerge()
+    {
+      var original = new RaceConfiguration { TeamRaceResultConfig = new TeamRaceResultConfig
+        { Modus = PointOrTime.Time, NumberOfMembersMax = 3, GenderMode = TeamGenderMode.Mixed } };
+      var clone = new RaceConfiguration(original);
+      Assert.IsTrue(RaceConfigurationCompare.MainConfig(original, clone));
+      clone.TeamRaceResultConfig.TieBreak = TeamTieBreak.BestIndividual;
+      Assert.IsFalse(RaceConfigurationCompare.MainConfig(original, clone));
+      Assert.AreEqual(TeamTieBreak.SharedRank, original.TeamRaceResultConfig.TieBreak);
+      var merged = RaceConfigurationMerger.MainConfig(original, clone, null);
+      Assert.AreEqual(TeamTieBreak.BestIndividual, merged.TeamRaceResultConfig.TieBreak);
+      Assert.AreNotSame(clone.TeamRaceResultConfig, merged.TeamRaceResultConfig);
+      clone.TeamRaceResultConfig = null;
+      Assert.IsNull(RaceConfigurationMerger.MainConfig(original, clone, null).TeamRaceResultConfig);
+    }
+
+    [TestMethod]
+    public void TeamTime_QuotaFailurePolicies()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var team = new Team("1", null, "A", 1);
+      var men = Enumerable.Range(0, 3).Select(i => tg.createRaceParticipant(cat: tg.findCat('M'))).ToList();
+      foreach (var p in men)
+      {
+        p.Participant.Team = team;
+        race.GetRun(0).SetRunTime(p, TimeSpan.FromSeconds(10));
+      }
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 3,
+        GenderMode = TeamGenderMode.Mixed, Penalty_NumberOfMembersMinDifferentSex = 1,
+        Penalty_TimeInSeconds = 5, QuotaFailure = TeamQuotaFailure.NoRanking };
+      foreach (var policy in new[] { TeamQuotaFailure.NoRanking, TeamQuotaFailure.FixedPenalty, TeamQuotaFailure.PreferQuota })
+      {
+        cfg.QuotaFailure = policy;
+        using (var vp = new TeamRaceResultViewProvider(cfg))
+        {
+          vp.Init(race, tg.Model);
+          var result = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+          Assert.AreEqual(3, result.ScoredMemberCount);
+          Assert.AreEqual(policy == TeamQuotaFailure.FixedPenalty ? 1 : 0,
+            result.RaceResults.OfType<TeamResultPenaltyItem>().Count());
+          if (policy == TeamQuotaFailure.NoRanking)
+          {
+            Assert.IsNull(result.TotalTime);
+            Assert.AreEqual(0U, result.Position);
+            StringAssert.Contains(result.DisqualText, "Geschlechterquote");
+          }
+          else
+            Assert.AreEqual(TimeSpan.FromSeconds(policy == TeamQuotaFailure.FixedPenalty ? 35 : 30), result.TotalTime);
+        }
+      }
+
+      // An explicit fixed penalty of zero is not a valid alternative to a quota.
+      cfg.QuotaFailure = TeamQuotaFailure.FixedPenalty;
+      cfg.Penalty_TimeInSeconds = 0;
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        Assert.IsNull(vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single().TotalTime);
+      }
+
+      // A new 'Any' configuration must ignore leftover quota fields.
+      cfg.GenderMode = TeamGenderMode.Any;
+      cfg.Penalty_TimeInSeconds = 5;
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var result = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.AreEqual(TimeSpan.FromSeconds(30), result.TotalTime);
+        Assert.AreEqual(0, result.RaceResults.OfType<TeamResultPenaltyItem>().Count());
+      }
+    }
+
+    [TestMethod]
+    public void TeamQuota_LegacyConfigEquivalentToExplicitPolicy()
+    {
+      var legacy = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 3,
+        GenderMode = TeamGenderMode.Any, Penalty_NumberOfMembersMinDifferentSex = 1, Penalty_TimeInSeconds = 5 };
+      var current = legacy.Copy();
+      current.GenderMode = TeamGenderMode.Mixed;
+      current.QuotaFailure = TeamQuotaFailure.FixedPenalty;
+      Assert.IsTrue(TeamRaceResultConfig.AreEqual(legacy, current));
+      current.QuotaFailure = TeamQuotaFailure.NoRanking;
+      Assert.IsFalse(TeamRaceResultConfig.AreEqual(legacy, current));
+      legacy.Penalty_TimeInSeconds = 0;
+      current.QuotaFailure = TeamQuotaFailure.PreferQuota;
+      current.Penalty_TimeInSeconds = 0;
+      Assert.IsTrue(TeamRaceResultConfig.AreEqual(legacy, current));
+    }
+
+    [TestMethod]
+    public void TeamTime_IncompleteBecomesNotRankedWhenRaceComplete()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      race.UpdateNumberOfRuns(1);
+      var team = new Team("1", null, "A", 1);
+      var a = tg.createRaceParticipant();
+      var b = tg.createRaceParticipant();
+      a.Participant.Team = b.Participant.Team = team;
+      race.GetRun(0).SetRunTime(a, TimeSpan.FromSeconds(30));
+      using (var vp = new TeamRaceResultViewProvider(new TeamRaceResultConfig
+        { Modus = PointOrTime.Time, NumberOfMembersMax = 2 }))
+      {
+        vp.Init(race, tg.Model);
+        var result = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.IsFalse(race.IsComplete);
+        Assert.AreEqual(RunResult.EResultCode.NotSet, result.ResultCode);
+        Assert.AreEqual(0U, result.Position);
+        StringAssert.Contains(result.StandingStatus, "Vorläufig");
+        StringAssert.Contains(result.DisqualText, "Nur 1 von 2");
+
+        race.GetRun(0).SetResultCode(b, RunResult.EResultCode.DIS);
+        Assert.IsTrue(race.IsComplete);
+        Assert.AreEqual(RunResult.EResultCode.NQ, result.ResultCode);
+        Assert.AreEqual("Nicht gewertet", result.StandingStatus);
+        Assert.AreEqual(0U, result.Position);
+      }
+    }
+
+
+    [TestMethod]
+    public void TeamSlots_IndependentAssignmentsAndPoints()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var entries = tg.createRaceParticipants(4, cat: tg.findCat('M'));
+      var a = new Team("1", null, "A", 1);
+      var b = new Team("2", null, "B", 2);
+      tg.Model.GetTeams().Add(a);
+      tg.Model.GetTeams().Add(b);
+      var a2 = new Team(null, null, "A", 1); var b2 = new Team(null, null, "B", 2);
+      var a3 = new Team(null, null, "A", 1); var b3 = new Team(null, null, "B", 2);
+      tg.Model.GetTeams(2).Add(a2); tg.Model.GetTeams(2).Add(b2);
+      tg.Model.GetTeams(3).Add(a3); tg.Model.GetTeams(3).Add(b3);
+      for (int i = 0; i < entries.Count; i++)
+      {
+        var p = entries[i];
+        p.Participant.Team = i < 2 ? a : b;
+        tg.Model.SetTeamAssignment(p.Participant, 2, i % 2 == 0 ? a2 : b2);
+        tg.Model.SetTeamAssignment(p.Participant, 3, i < 2 ? b3 : a3);
+        race.GetRun(0).SetRunTime(p, TimeSpan.FromSeconds(10 + i * 10));
+      }
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.PlacementPoints, NumberOfMembersMax = 2,
+        PlacementPoints = new double[] { 10, 7, 4, 1 } };
+      using (var first = new TeamRaceResultViewProvider(cfg, 1))
+      using (var second = new TeamRaceResultViewProvider(cfg, 2))
+      using (var third = new TeamRaceResultViewProvider(cfg, 3))
+      {
+        first.Init(race, tg.Model); second.Init(race, tg.Model); third.Init(race, tg.Model);
+        Func<TeamRaceResultViewProvider, TeamResultViewItem[]> teams = vp => vp.GetView().SourceCollection.OfType<TeamResultViewItem>().ToArray();
+        Assert.AreEqual(17.0, teams(first)[0].Points);
+        Assert.AreEqual(14.0, teams(second)[0].Points);
+        Assert.AreEqual("B", teams(third)[0].Name);
+        var member = second.GetView().SourceCollection.OfType<TeamParticipantItem>().First(r => r.Participant == entries[0]);
+        member.ConsiderOverride = false;
+        Assert.AreEqual(17.0, teams(first)[0].Points);
+        Assert.AreEqual(17.0, teams(third)[0].Points);
+        Assert.AreEqual(0U, teams(second).Single(t => t.Team == a2).Position);
+        Assert.AreSame(a, entries[0].Participant.Team);
+        tg.Model.SetTeamAssignment(entries[0].Participant, 3, a3);
+        Assert.AreEqual(3, teams(third).Single(t => t.Team == a3).RaceResults.OfType<TeamParticipantItem>().Count());
+      }
+    }
+
+    [TestMethod]
+    public void TeamPoints_DirectionTieAndPenalty()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var entries = tg.createRaceParticipants(4, cat: tg.findCat('M'));
+      var a = new Team("1", null, "A", 1);
+      var b = new Team("2", null, "B", 2);
+      for (int i = 0; i < entries.Count; i++)
+      {
+        entries[i].Participant.Team = i < 2 ? a : b;
+        foreach (var run in race.GetRuns()) run.SetRunTime(entries[i], TimeSpan.FromSeconds(10 + i * 10));
+      }
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.RacePoints, NumberOfMembersMax = 2,
+        GenderMode = TeamGenderMode.Mixed, QuotaFailure = TeamQuotaFailure.FixedPenalty,
+        Penalty_Points = 3 };
+      race.RaceConfiguration.RaceResultView = "RaceResult_SumFISPoints";
+      race.RaceConfiguration.ValueF = 730;
+      race.RaceConfiguration.ValueCutOff = 250;
+      race.RaceConfiguration.MinimumPenalty = 0;
+      foreach (var p in entries) p.Points = 20;
+      var fis = new FISRaceResultViewProvider();
+      fis.Init(race, tg.Model);
+      race.SetResultViewProvider(fis);
+      var rr = race.GetResultViewProvider().GetViewList();
+      // Individual points must not affect team race points.
+      rr.Single(r => r.Participant == entries[0]).Points = 9999;
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var list = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().ToList();
+        Assert.AreSame(a, list[0].Team);
+        Assert.AreEqual(730.0, list[0].RawPoints);
+        Assert.AreEqual(733.0, list[0].Points);
+        entries[0].Points = 9999.99;
+        entries[1].Points = -1;
+        Assert.AreEqual(730.0, list[0].RawPoints);
+        rr.Single(r => r.Participant == entries[0]).Points = -1;
+        Assert.AreEqual(1U, list[0].Position);
+      }
+      // Equal times receive the same placement points; next place is skipped.
+      foreach (var run in race.GetRuns()) run.SetRunTime(entries[1], TimeSpan.FromSeconds(10));
+      cfg.Modus = PointOrTime.PlacementPoints;
+      cfg.PlacementPoints = new double[] { 10, 7, 4, 1 };
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var list = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().ToList();
+        Assert.AreSame(a, list[0].Team);
+        Assert.AreEqual(20.0, list[0].RawPoints);
+        Assert.AreEqual(17.0, list[0].Points);
+        Assert.AreEqual(2.0, list[1].Points);
+      }
+    }
+
+    [TestMethod]
+    public void TeamConfig_TitleAndPlacementTableCopiedIndependently()
+    {
+      var a = new RaceConfiguration
+      {
+        TeamRaceResultConfig2 = new TeamRaceResultConfig { Modus = PointOrTime.PlacementPoints,
+          Title = "Familienwertung", NumberOfMembersMax = 3 }
+      };
+      var b = new RaceConfiguration(a);
+      Assert.IsTrue(TeamRaceResultConfig.AreEqual(a.TeamRaceResultConfig2, b.TeamRaceResultConfig2));
+      b.TeamRaceResultConfig2.PlacementPoints[0] = 99;
+      Assert.AreEqual(15.0, a.TeamRaceResultConfig2.PlacementPoints[0]);
+      Assert.IsFalse(TeamRaceResultConfig.AreEqual(a.TeamRaceResultConfig2, b.TeamRaceResultConfig2));
+      var json = Newtonsoft.Json.JsonConvert.SerializeObject(a);
+      var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<RaceConfiguration>(json);
+      Assert.AreEqual("Familienwertung", restored.TeamRaceResultConfig2.DisplayTitle);
+      Assert.IsNull(restored.TeamRaceResultConfig3);
+    }
+
+    [TestMethod]
+    public void TeamGrouping_IndependentRanksAndMixedTeams()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var entries = tg.createRaceParticipants(6, cat: tg.findCat('M'));
+      var g1 = new TeamGroup("1", "Group A", 1);
+      var g2 = new TeamGroup("2", "Group B", 2);
+      var teams = new[] { new Team("1", g1, "A", 1), new Team("2", g1, "B", 2), new Team("3", g2, "C", 3) };
+      for (int i = 0; i < entries.Count; i++)
+      {
+        entries[i].Participant.Team = teams[i / 2];
+        entries[i].Participant.Nation = i == 1 ? "AUT" : "GER";
+        foreach (var run in race.GetRuns()) run.SetRunTime(entries[i], TimeSpan.FromSeconds(10 + i));
+      }
+      using (var vp = new TeamRaceResultViewProvider(new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 2 }))
+      {
+        vp.Init(race, tg.Model);
+        vp.ChangeGrouping("Team.Group");
+        var list = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().ToList();
+        Assert.AreEqual(2, vp.GetView().Groups.Count);
+        Assert.AreEqual(1U, list.Single(t => t.Team == teams[2]).Position);
+        Assert.AreEqual(2U, list.Single(t => t.Team == teams[1]).Position);
+        vp.ChangeGrouping("Participant.Nation");
+        Assert.AreEqual("Gemischt", list.Single(t => t.Team == teams[0]).StandingGroup.ToString());
+        var mixed = list.Single(t => t.Team == teams[0]);
+        Assert.IsTrue(mixed.RaceResults.OfType<TeamParticipantItem>().All(m => Equals(m.StandingGroup, mixed.StandingGroup)));
+        vp.ChangeGrouping(null);
+        Assert.IsNull(vp.GetView().Groups);
+        Assert.AreEqual(3U, list.Single(t => t.Team == teams[2]).Position);
+      }
+    }
+
+    [TestMethod]
+    public void TeamRacePoints_TeamGroupAndSingleRun()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      race.RaceConfiguration.ValueF = 1000;
+      race.UpdateNumberOfRuns(2);
+      var entries = tg.createRaceParticipants(4, cat: tg.findCat('M'));
+      var g1 = new TeamGroup("1", "G1", 1);
+      var g2 = new TeamGroup("2", "G2", 2);
+      var a = new Team("1", g1, "A", 1); var b = new Team("2", g2, "B", 2);
+      for (int i = 0; i < entries.Count; i++)
+      {
+        entries[i].Participant.Team = i < 2 ? a : b;
+        race.GetRun(0).SetRunTime(entries[i], TimeSpan.FromSeconds(new[] { 10, 11, 20, 22 }[i]));
+        race.GetRun(1).SetRunTime(entries[i], TimeSpan.FromSeconds(50 - i));
+      }
+      race.GetRun(1).SetResultCode(entries[0], RunResult.EResultCode.DIS);
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.RacePoints, ReferenceScope = TeamReferenceScope.TeamGroup, NumberOfMembersMax = 2 };
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.InitRunSnapshot(race, race.GetRun(0));
+        var teams = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().ToList();
+        Assert.AreEqual(2, teams.Count);
+        Assert.IsTrue(teams.All(t => t.ResultCode == RunResult.EResultCode.Normal));
+        Assert.IsTrue(teams.All(t => Math.Abs(t.RawPoints - 100) < 0.0001));
+      }
+      cfg.Modus = PointOrTime.PlacementPoints;
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.InitRunSnapshot(race, race.GetRun(0));
+        Assert.IsTrue(vp.GetView().SourceCollection.OfType<TeamResultViewItem>().All(t => t.RawPoints == 27));
+      }
+    }
+
+    [TestMethod]
+    public void TeamRacePoints_RequiresOnlyPositiveFiniteF()
+    {
+      foreach (double f in new[] { 0.0, -1.0, double.NaN, double.PositiveInfinity })
+        Assert.IsNotNull(RaceConfigurationValidator.RacePointsUnavailableReason(f));
+      Assert.IsNull(RaceConfigurationValidator.RacePointsUnavailableReason(730));
+      var a = new RaceConfiguration { ValueF = 730, RaceResultView = "RaceResult_Sum",
+        TeamRaceResultConfig = new TeamRaceResultConfig { Modus = PointOrTime.RacePoints } };
+      Assert.AreEqual(0, RaceConfigurationValidator.Validate(a).Count);
+      var b = new RaceConfiguration(a) { ValueF = 1000 };
+      Assert.IsFalse(RaceConfigurationCompare.MainConfig(a, b));
+    }
+
+    [TestMethod]
+    public void TeamRacePoints_IndependentOfListPointsAndIndividualProcedure()
+    {
+      foreach (string mode in new[] { "RaceResult_Sum", "RaceResult_SumDSVPointsSchool", "RaceResult_SumFISPoints" })
+      {
+        var tg = new TestDataGenerator();
+        var race = tg.Model.GetRace(0);
+        race.RaceConfiguration.RaceResultView = mode;
+        race.RaceConfiguration.ValueF = 1000;
+        race.RaceConfiguration.ValueCutOff = 250;
+        var entries = tg.createRaceParticipants(4, cat: tg.findCat('M'));
+        var team = new Team("1", null, "PurePoints", 1);
+        // Best time is from a participant without a team.
+        double[] times = { 50, 51, 52, 53 };
+        double[] listPoints = { 20, 9999.99, 999.99, -1 };
+        for (int i = 0; i < entries.Count; i++)
+        {
+          entries[i].Points = listPoints[i];
+          if (i > 0) entries[i].Participant.Team = team;
+          foreach (var run in race.GetRuns()) run.SetRunTime(entries[i], TimeSpan.FromSeconds(times[i]));
+        }
+        var late = tg.createRaceParticipant(cat: tg.findCat('M'));
+        late.Participant.Team = team;
+        RaceResultViewProvider individual = mode == "RaceResult_SumDSVPointsSchool"
+          ? (RaceResultViewProvider)new DSVSchoolRaceResultViewProvider()
+          : mode == "RaceResult_SumFISPoints" ? (RaceResultViewProvider)new FISRaceResultViewProvider()
+          : new RaceResultViewProvider(RaceResultViewProvider.TimeCombination.Sum);
+        individual.Init(race, tg.Model);
+        race.SetResultViewProvider(individual);
+        var cfg = new TeamRaceResultConfig { Modus = PointOrTime.RacePoints, NumberOfMembersMax = 3 };
+        using (var vp = new TeamRaceResultViewProvider(cfg))
+        {
+          vp.Init(race, tg.Model);
+          var result = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+          Assert.AreEqual(1U, result.Position);
+          Assert.AreEqual(120.0, result.RawPoints, 0.00001);
+          Assert.IsFalse(result.RaceResults.OfType<TeamParticipantItem>().Single(m => m.Participant == late).Eligible);
+          entries[1].Points = 0;
+          entries[2].Points = -1;
+          Assert.AreEqual(120.0, result.RawPoints, 0.00001);
+          foreach (var run in race.GetRuns()) run.SetRunTime(late, TimeSpan.FromSeconds(50));
+          Assert.AreEqual(60.0, result.RawPoints, 0.00001);
+          foreach (var run in race.GetRuns()) run.SetResultCode(late, RunResult.EResultCode.DIS);
+          Assert.AreEqual(120.0, result.RawPoints, 0.00001);
+        }
+      }
+    }
+
+    [TestMethod]
+    public void TeamReferences_DeficitAndPlacementAcrossScopes()
+    {
+      var tg = new TestDataGenerator();
+      tg.createCatsClassesGroups();
+      var race = tg.Model.GetRace(0);
+      race.UpdateNumberOfRuns(2);
+      race.RaceConfiguration.RaceResultView = "RaceResult_Sum";
+      var individual = new RaceResultViewProvider(RaceResultViewProvider.TimeCombination.Sum);
+      individual.Init(race, tg.Model);
+      race.SetResultViewProvider(individual);
+      var team = new Team("1", null, "Reference", 1);
+      var aClass = tg.findClass("2M (2010)");
+      var bClass = tg.findClass("2M (2011)");
+      var cClass = tg.findClass("2W (2010)");
+      var a = tg.createRaceParticipant(cla: aClass, cat: tg.findCat('M'));
+      var b = tg.createRaceParticipant(cla: bClass, cat: tg.findCat('M'));
+      var c = tg.createRaceParticipant(cla: cClass, cat: tg.findCat('W'));
+      var d = tg.createRaceParticipant(cla: aClass, cat: tg.findCat('M')); // leader without team
+      var e = tg.createRaceParticipant(cla: bClass, cat: tg.findCat('M'));
+      foreach (var p in new[] { a, b, c }) p.Participant.Team = team;
+      var entries = new[] { a, b, c, d, e };
+      int[] times = { 12, 16, 25, 10, 14 };
+      foreach (var run in race.GetRuns())
+        for (int i = 0; i < entries.Length; i++)
+          run.SetRunTime(entries[i], TimeSpan.FromSeconds(times[i]));
+      int runCount = race.GetRuns().Length;
+      var scopes = new[] { TeamReferenceScope.Overall, TeamReferenceScope.Class, TeamReferenceScope.Group, TeamReferenceScope.Category };
+      int[] deficit = { 23, 4, 8, 8 };
+      double[] points = { 26, 39, 35, 35 };
+      for (int i = 0; i < scopes.Length; i++)
+      {
+        var cfg = new TeamRaceResultConfig { Modus = PointOrTime.Deficit, ReferenceScope = scopes[i], NumberOfMembersMax = 3 };
+        using (var vp = new TeamRaceResultViewProvider(cfg))
+        {
+          vp.Init(race, tg.Model);
+          var item = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+          Assert.AreEqual(TimeSpan.FromSeconds(deficit[i] * runCount), item.TotalTime.Value);
+          Assert.AreEqual(1U, item.Position);
+        }
+        cfg.Modus = PointOrTime.PlacementPoints;
+        using (var vp = new TeamRaceResultViewProvider(cfg))
+        {
+          vp.Init(race, tg.Model);
+          var item = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+          Assert.AreEqual(points[i], item.RawPoints);
+        }
+        cfg.Modus = PointOrTime.PlacementPointsPerRun;
+        foreach (var selection in new[] { TeamRunSelection.FixedMembers, TeamRunSelection.PerRun })
+        {
+          cfg.RunSelection = selection;
+          using (var vp = new TeamRaceResultViewProvider(cfg))
+          {
+            vp.Init(race, tg.Model);
+            var item = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+            Assert.AreEqual(points[i] * runCount, item.RawPoints);
+          }
+        }
+      }
+      foreach (var run in race.GetRuns()) run.SetRunTime(e, TimeSpan.FromSeconds(16));
+      var tieCfg = new TeamRaceResultConfig { Modus = PointOrTime.PlacementPoints, ReferenceScope = TeamReferenceScope.Group, NumberOfMembersMax = 3 };
+      using (var vp = new TeamRaceResultViewProvider(tieCfg))
+      {
+        vp.Init(race, tg.Model);
+        var item = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.AreEqual(37.0, item.RawPoints); // d 1st, a 2nd, b/e tied 3rd, c first in its own group
+      }
+      foreach (var run in race.GetRuns()) run.SetRunTime(e, TimeSpan.FromSeconds(14));
+      var classCfg = new TeamRaceResultConfig { Modus = PointOrTime.Deficit, ReferenceScope = TeamReferenceScope.Class, NumberOfMembersMax = 3 };
+      using (var vp = new TeamRaceResultViewProvider(classCfg))
+      {
+        vp.Init(race, tg.Model);
+        var item = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        foreach (var run in race.GetRuns()) run.SetRunTime(d, TimeSpan.FromSeconds(8));
+        Assert.AreEqual(TimeSpan.FromSeconds(6 * runCount), item.TotalTime.Value);
+        b.Participant.Class = null;
+        Assert.AreEqual(0U, item.Position);
+        Assert.IsFalse(item.RaceResults.OfType<TeamParticipantItem>().Single(m => m.Participant == b).Eligible);
+      }
+    }
+
+    [TestMethod]
+    public void TeamRunPlacement_FixedAndChangingMembersKeepEarlierPoints()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      race.UpdateNumberOfRuns(2);
+      var entries = tg.createRaceParticipants(4, cat: tg.findCat('M'));
+      var team = new Team("1", null, "RunPoints", 1);
+      for (int i = 0; i < 3; i++) entries[i].Participant.Team = team;
+      double[] first = { 10, 20, 30, 40 }, second = { 40, 20, 10, 15 };
+      for (int i = 0; i < entries.Count; i++)
+        race.GetRun(0).SetRunTime(entries[i], TimeSpan.FromSeconds(first[i]));
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.PlacementPointsPerRun, NumberOfMembersMax = 2 };
+      using (var fixedVp = new TeamRaceResultViewProvider(cfg))
+      {
+        cfg.RunSelection = TeamRunSelection.PerRun;
+        using (var perRunVp = new TeamRaceResultViewProvider(cfg))
+        {
+          fixedVp.Init(race, tg.Model);
+          perRunVp.Init(race, tg.Model);
+          var fixedTeam = fixedVp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+          var perRunTeam = perRunVp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+          Assert.AreEqual(27.0, fixedTeam.RawPoints);
+          Assert.AreEqual(27.0, perRunTeam.RawPoints);
+          Assert.AreEqual("–", perRunTeam.RunPointCells[2]);
+          for (int i = 0; i < entries.Count; i++)
+            race.GetRun(1).SetRunTime(entries[i], TimeSpan.FromSeconds(second[i]));
+          Assert.AreEqual(48.0, fixedTeam.RawPoints);
+          Assert.AreEqual(52.0, perRunTeam.RawPoints);
+          Assert.AreEqual(1U, perRunTeam.Position);
+          var a = perRunTeam.RaceResults.OfType<TeamParticipantItem>().Single(m => m.Participant == entries[0]);
+          Assert.IsTrue(a.PartiallySelected);
+          Assert.AreEqual(15.0, a.Points);
+          Assert.IsTrue(a.RunPointCells[2].StartsWith("("));
+          foreach (var code in new[] { RunResult.EResultCode.NaS, RunResult.EResultCode.NiZ, RunResult.EResultCode.DIS })
+          {
+            race.GetRun(1).SetResultCode(entries[0], code);
+            Assert.AreEqual(47.0, fixedTeam.RawPoints);
+            Assert.AreEqual(52.0, perRunTeam.RawPoints);
+            Assert.AreEqual(15.0, a.Points);
+            Assert.IsTrue(a.Eligible);
+            Assert.IsTrue(a.Consider);
+            Assert.AreEqual(code.Format(), a.RunPointCells[2]);
+          }
+          race.GetRun(1).SetResultCode(entries[3], RunResult.EResultCode.DIS);
+          Assert.AreEqual(49.0, fixedTeam.RawPoints);
+          Assert.AreEqual(54.0, perRunTeam.RawPoints);
+        }
+      }
+      cfg.GenderMode = TeamGenderMode.Mixed;
+      cfg.QuotaFailure = TeamQuotaFailure.FixedPenalty;
+      cfg.Penalty_Points = 3;
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var result = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.AreEqual(54.0, result.RawPoints);
+        Assert.AreEqual(3.0, result.PenaltyPoints);
+        Assert.AreEqual(51.0, result.Points);
+        var member = result.RaceResults.OfType<TeamParticipantItem>().Single(m => m.Participant == entries[1]);
+        member.ConsiderOverride = false;
+        Assert.AreEqual(0U, result.Position);
+        StringAssert.Contains(result.DisqualText, "Lauf 2");
+      }
+      var copy = cfg.Copy();
+      Assert.IsTrue(TeamRaceResultConfig.AreEqual(cfg, copy));
+      copy.RunSelection = TeamRunSelection.FixedMembers;
+      Assert.IsFalse(TeamRaceResultConfig.AreEqual(cfg, copy));
+      var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<TeamRaceResultConfig>(Newtonsoft.Json.JsonConvert.SerializeObject(cfg));
+      Assert.AreEqual(TeamRunSelection.PerRun, restored.RunSelection);
+      Assert.AreEqual(PointOrTime.PlacementPointsPerRun, restored.Modus);
+    }
+
+    [TestMethod]
+    public void TeamRacePoints_ValidationCanExcludeTeamHints()
+    {
+      var cfg = new RaceConfiguration { Runs = 1, RaceResultView = "RaceResult_2xBestOf2", ValueF = 0,
+        TeamRaceResultConfig = new TeamRaceResultConfig { Modus = PointOrTime.RacePoints } };
+      Assert.AreEqual(2, RaceConfigurationValidator.Validate(cfg).Count);
+      var individual = RaceConfigurationValidator.Validate(cfg, includeTeamRules: false);
+      Assert.AreEqual(1, individual.Count);
+      StringAssert.Contains(individual[0], "2x Best of 2");
+      Assert.IsFalse(individual[0].Contains("Mannschaft"));
+    }
+
+    [TestMethod]
+    public void TeamDeficit_UsesDeficitForSelectionAndPenalty()
+    {
+      var tg = new TestDataGenerator();
+      tg.createCatsClassesGroups();
+      var race = tg.Model.GetRace(0);
+      race.UpdateNumberOfRuns(2);
+      race.RaceConfiguration.RaceResultView = "RaceResult_Sum";
+      var individual = new RaceResultViewProvider(RaceResultViewProvider.TimeCombination.Sum);
+      individual.Init(race, tg.Model);
+      race.SetResultViewProvider(individual);
+      var fastClass = tg.findClass("2M (2010)");
+      var slowClass = tg.findClass("2M (2011)");
+      var a = tg.createRaceParticipant(cla: fastClass, cat: tg.findCat('M'));
+      var b = tg.createRaceParticipant(cla: slowClass, cat: tg.findCat('M'));
+      var c = tg.createRaceParticipant(cla: fastClass, cat: tg.findCat('M'));
+      var d = tg.createRaceParticipant(cla: slowClass, cat: tg.findCat('M'));
+      var team = new Team("1", null, "Selection", 1);
+      a.Participant.Team = b.Participant.Team = team;
+      foreach (var run in race.GetRuns())
+      {
+        run.SetRunTime(a, TimeSpan.FromSeconds(15));
+        run.SetRunTime(b, TimeSpan.FromSeconds(30));
+        run.SetRunTime(c, TimeSpan.FromSeconds(10));
+        run.SetRunTime(d, TimeSpan.FromSeconds(29));
+      }
+      var cfg = new TeamRaceResultConfig { Modus = PointOrTime.Deficit, ReferenceScope = TeamReferenceScope.Class,
+        NumberOfMembersMax = 1, GenderMode = TeamGenderMode.Mixed, QuotaFailure = TeamQuotaFailure.FixedPenalty, Penalty_TimeInSeconds = 3 };
+      using (var vp = new TeamRaceResultViewProvider(cfg))
+      {
+        vp.Init(race, tg.Model);
+        var item = vp.GetView().SourceCollection.OfType<TeamResultViewItem>().Single();
+        Assert.AreSame(b, item.RaceResults.OfType<TeamParticipantItem>().Single(m => m.Consider).Participant);
+        Assert.AreEqual(TimeSpan.FromSeconds(race.GetRuns().Length + 3), item.TotalTime.Value);
+        Assert.AreEqual(TimeSpan.FromSeconds(3), item.PenaltyTime);
+      }
+      var other = cfg.Copy();
+      other.ReferenceScope = TeamReferenceScope.Group;
+      Assert.IsFalse(TeamRaceResultConfig.AreEqual(cfg, other));
+      var restored = Newtonsoft.Json.JsonConvert.DeserializeObject<TeamRaceResultConfig>(Newtonsoft.Json.JsonConvert.SerializeObject(cfg));
+      Assert.AreEqual(PointOrTime.Deficit, restored.Modus);
+      Assert.AreEqual(TeamReferenceScope.Class, restored.ReferenceScope);
+    }
+
   }
 }

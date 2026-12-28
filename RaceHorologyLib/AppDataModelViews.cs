@@ -161,6 +161,7 @@ namespace RaceHorologyLib
         case "Participant.Club": return _nullEnabledComparer.Compare(px?.Club, py?.Club);
         case "Participant.Nation": return _nullEnabledComparer.Compare(px?.Nation, py?.Nation);
         case "Participant.Team": return _nullEnabledComparer.Compare(px?.Team, py?.Team);
+        case "Participant.TeamGroup": return _nullEnabledComparer.Compare(px?.Team?.Group, py?.Team?.Group);
         default: return 0;
       }
     }
@@ -1237,8 +1238,8 @@ namespace RaceHorologyLib
     protected int CompareGroup(TeamResultViewItem tX, TeamResultViewItem tY)
     {
       int groupCompare = 0;
-      if (_groupingPropertyName != "")
-        groupCompare = nullEnabledComparer.Compare(tX.Team?.Group, tY.Team?.Group);
+      if (!string.IsNullOrEmpty(_groupingPropertyName))
+        groupCompare = nullEnabledComparer.Compare(tX.StandingGroup, tY.StandingGroup);
       return groupCompare;
     }
 
@@ -1784,6 +1785,8 @@ namespace RaceHorologyLib
       _race = race;
       _raceRuns = _race.GetRuns();
       _appDataModel = appDataModel;
+      if (this is DSVSchoolRaceResultViewProvider || this is FISRaceResultViewProvider)
+        _race.GetParticipants().ItemChanged += onListPointsChanged;
 
       _viewList = new ItemsChangeObservableCollection<RaceResultItem>();
       _observedRunResults = new List<(ItemsChangeObservableCollection<RunResultWithPosition>, ItemsChangeObservableCollection<RunResultWithPosition>.ItemChangedEventHandler)>();
@@ -1807,8 +1810,14 @@ namespace RaceHorologyLib
     }
 
 
+    private void onListPointsChanged(object sender, PropertyChangedEventArgs e)
+    {
+      if (e?.PropertyName == nameof(RaceParticipant.Points)) ResortResults();
+    }
+
     protected override void Uninit()
     {
+      if (_race != null) _race.GetParticipants().ItemChanged -= onListPointsChanged;
       if (_observedRunResults != null)
         foreach (var runResults in _observedRunResults)
         {

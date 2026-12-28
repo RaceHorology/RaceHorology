@@ -76,6 +76,11 @@ namespace RaceHorology
 
     public ObservableCollection<ParticipantClass> ParticipantClasses { get; }
     public ObservableCollection<Team> Teams { get; }
+    public ObservableCollection<Team> Teams2 { get; }
+    public ObservableCollection<Team> Teams3 { get; }
+    private int _fixedParticipantColumnCount;
+    private readonly bool[] _teamChoiceDirty = new bool[3];
+    private bool _updatingTeamChoices;
     public ObservableCollection<ParticipantCategory> ParticipantCategories { get; }
 
     public CompetitionUC(AppDataModel dm, LiveTimingMeasurement liveTimingMeasurement, LiveRelayManager liveRelays, ComboBox cmbLiveTimingStatus)
@@ -86,6 +91,8 @@ namespace RaceHorology
 
       ParticipantClasses = _dm.GetParticipantClasses();
       Teams = _dm.GetTeams();
+      Teams2 = _dm.GetTeams(2);
+      Teams3 = _dm.GetTeams(3);
       ParticipantCategories = _dm.GetParticipantCategories();
 
       _liveTimingMeasurement = liveTimingMeasurement;
@@ -93,6 +100,19 @@ namespace RaceHorology
       _cmbLiveTimingStatus = cmbLiveTimingStatus;
 
       InitializeComponent();
+      _fixedParticipantColumnCount = dgParticipants.Columns.Count;
+      var teamBoxes = new[] { cmbTeam, cmbTeam2, cmbTeam3 };
+      for (int i = 0; i < teamBoxes.Length; i++)
+      {
+        int index = i;
+        teamBoxes[i].SelectionChanged += (sender, e) => { if (!_updatingTeamChoices) _teamChoiceDirty[index] = true; };
+      }
+      dgParticipants.CellEditEnding += (sender, e) =>
+      {
+        if (e.EditAction == DataGridEditAction.Commit && (e.Column == colTeam1 || e.Column == colTeam2 || e.Column == colTeam3))
+          Dispatcher.BeginInvoke(new Action(() => { if (!_withinStoreParticipant && !_teamChoiceDirty.Any(v => v)) updateTeamChoices(); }));
+      };
+      dgParticipants.IsVisibleChanged += (sender, e) => { if (dgParticipants.IsVisible) updateTeamLabels(); };
 
       _liveTimingMeasurement.LiveTimingMeasurementStatusChanged += OnLiveTimingMeasurementStatusChanged;
 
@@ -112,6 +132,12 @@ namespace RaceHorology
 
       ucClassesAndGroups.Init(_dm);
       ucTeams.Init(_dm);
+      ucTeams.ClubTeamsAssigned += (sender, e) =>
+      {
+        updateTeamChoices();
+        if (dgParticipants.CommitEdit(DataGridEditingUnit.Cell, true) && dgParticipants.CommitEdit(DataGridEditingUnit.Row, true))
+          dgParticipants.Items.Refresh();
+      };
       ucDSVImport.Init(_dm, _dsvData);
       ucFISImport.Init(_dm, _fisData);
 
@@ -307,6 +333,7 @@ namespace RaceHorology
       createParticipantOfRaceColumns();
       createParticipantOfRaceCheckboxes();
       observeRaceParticipants();
+      updateTeamLabels();
     }
 
 
@@ -367,7 +394,7 @@ namespace RaceHorology
       }
 
       // Delete previous race columns
-      while (dgParticipants.Columns.Count > 10)
+      while (dgParticipants.Columns.Count > _fixedParticipantColumnCount)
         dgParticipants.Columns.RemoveAt(dgParticipants.Columns.Count - 1);
 
       // Add columns for each race
@@ -397,6 +424,10 @@ namespace RaceHorology
           Header = string.Format("Points {0}", race.RaceType.ToString())
         });
       }
+      // Keep the fixed collection order (used for removing dynamic race columns),
+      // but put the three team assignments at the far right visually.
+      foreach (var column in new[] { colTeam1, colTeam2, colTeam3 })
+        column.DisplayIndex = dgParticipants.Columns.Count - 1;
     }
     /// <summary>
     /// (Re-)Creates the checkboxes for adding/removing the participants to an race
@@ -441,6 +472,63 @@ namespace RaceHorology
       return values;
     }
 
+    public sealed class TeamChoice
+    {
+      public Team Team { get; set; }
+      public string Label { get; set; }
+    }
+
+    private void updateTeamLabels()
+    {
+      var columns = new[] { colTeam1, colTeam2, colTeam3 };
+      var labels = new[] { lblTeam1, lblTeam2, lblTeam3 };
+      for (int i = 0; i < columns.Length; i++)
+      {
+        int slot = i + 1;
+        var titles = _dm.GetRaces().Select(r => r.RaceConfiguration.GetTeamRaceResultConfig(slot))
+          .Where(c => c != null).Select(c => c.DisplayTitle).Distinct().ToList();
+        string title = titles.Count == 1 && titles[0] != "Mannschaftswertung"
+          ? titles[0] + " (" + slot + ")" : "Mannschaft " + slot;
+        columns[i].Header = title;
+        labels[i].Content = title + ":";
+      }
+    }
+
+    private void updateTeamChoices()
+    {
+      _updatingTeamChoices = true;
+      try
+      {
+      var selected = dgParticipants.SelectedItems.OfType<ParticipantEdit>().ToList();
+      var boxes = new[] { cmbTeam, cmbTeam2, cmbTeam3 };
+      for (int i = 0; i < boxes.Length; i++)
+      {
+        int slot = i + 1;
+        var choices = new List<TeamChoice> { new TeamChoice { Label = "— keine Mannschaft —" } };
+        choices.AddRange(_dm.GetTeams(slot).Select(t => new TeamChoice
+          { Team = t, Label = t.Name + (t.Group == null ? "" : " (" + t.Group.Name + ")") }));
+        boxes[i].ItemsSource = choices;
+        var existing = selected.Select(p => _dm.GetTeamAssignment(p.Participant, slot)).Distinct().ToList();
+        boxes[i].SelectedItem = existing.Count == 1 ? choices.FirstOrDefault(c => ReferenceEquals(c.Team, existing[0])) : null;
+        boxes[i].IsEnabled = selected.Count > 0;
+        _teamChoiceDirty[i] = false;
+      }
+      }
+      finally { _updatingTeamChoices = false; }
+    }
+
+    private void storeTeamChoice(ComboBox box, IList<ParticipantEdit> items, int slot)
+    {
+      // No selection means a mixed selection / no change; the explicit empty entry clears a team.
+      if (!_teamChoiceDirty[slot - 1] || !(box.SelectedItem is TeamChoice choice)) return;
+      foreach (var item in items)
+      {
+        _dm.SetTeamAssignment(item.Participant, slot, choice.Team);
+        item.RefreshTeamAssignments();
+      }
+      _teamChoiceDirty[slot - 1] = false;
+    }
+
     private void updatePartcipantEditFields()
     {
       IList<object> items = dgParticipants.SelectedItems.Cast<object>().ToList();
@@ -454,7 +542,7 @@ namespace RaceHorology
       updatePartcipantEditField(txtCode, GetPropertyValues(items, "Code"));
       updatePartcipantEditField(txtNation, GetPropertyValues(items, "Nation"));
       updatePartcipantCombobox(cmbClass, GetPropertyValues(items, "Class"));
-      updatePartcipantCombobox(cmbTeam, GetPropertyValues(items, "TeamVal"));
+      updateTeamChoices();
 
       updateParticipantRaceCheckboxes(items.OfType<ParticipantEdit>().ToList());
     }
@@ -562,7 +650,9 @@ namespace RaceHorology
       storePartcipantEditField(txtCode, items, "Code");
       storePartcipantEditField(txtNation, items, "Nation");
       storePartcipantComboBox(cmbClass, items, "Class");
-      storePartcipantComboBox(cmbTeam, items, "TeamVal");
+      storeTeamChoice(cmbTeam, items, 1);
+      storeTeamChoice(cmbTeam2, items, 2);
+      storeTeamChoice(cmbTeam3, items, 3);
 
       for (int i = 0; i < spRaces.Children.Count; i++)
       {
@@ -733,6 +823,7 @@ namespace RaceHorology
     private void globalConfig_SaveChanges()
     {
       RaceConfiguration cfg = ucRaceConfig.GetConfig();
+      if (!ucRaceConfig.CanSaveTeamConfiguration(cfg)) return;
       _dm.GlobalRaceConfig = cfg;
 
       ucRaceConfig.Init(_dm.GlobalRaceConfig, null);
@@ -1059,17 +1150,65 @@ namespace RaceHorology
       get => _participant.Team?.Name ?? "";
       set
       {
-        var team = _dm.GetTeams().FirstOrDefault(t => t.Name == value);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+          _participant.Team = null;
+          return;
+        }
+        value = value.Trim();
+        var matches = _dm.GetTeams().Where(t => string.Equals(t.Name?.Trim(), value, global::System.StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count > 1)
+        {
+          if (!matches.Contains(_participant.Team))
+            System.Windows.MessageBox.Show("Mehrere gleichnamige Mannschaften vorhanden. Bitte die Mannschaft eindeutig auswählen.");
+          return;
+        }
+        var team = matches.SingleOrDefault();
         if (team == null)
         {
-          var sortpos = _dm.GetTeams().Max(t => t.SortPos);
-          team = new Team(null, null, value, sortpos + 1);
+          var sortpos = _dm.GetTeams().Select(t => t.SortPos).DefaultIfEmpty(0U).Max();
+          team = new Team(null, null, value, sortpos == uint.MaxValue ? sortpos : sortpos + 1);
           _dm.GetTeams().Add(team);
         }
         _participant.Team = team;
       }
     }
 
+
+    public void RefreshTeamAssignments()
+    {
+      NotifyPropertyChanged(nameof(Team));
+      NotifyPropertyChanged(nameof(TeamVal));
+      NotifyPropertyChanged(nameof(Team2));
+      NotifyPropertyChanged(nameof(Team3));
+    }
+
+    public string Team2 { get => _dm.GetTeamAssignment(_participant, 2)?.Name ?? ""; set => setExtraTeam(value, 2); }
+    public string Team3 { get => _dm.GetTeamAssignment(_participant, 3)?.Name ?? ""; set => setExtraTeam(value, 3); }
+    private void setExtraTeam(string value, int slot)
+    {
+      if (string.IsNullOrWhiteSpace(value)) _dm.SetTeamAssignment(_participant, slot, null);
+      else
+      {
+        value = value.Trim();
+        var matches = _dm.GetTeams(slot).Where(t => string.Equals(t.Name?.Trim(), value, global::System.StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count > 1)
+        {
+          if (!matches.Contains(_dm.GetTeamAssignment(_participant, slot)))
+            System.Windows.MessageBox.Show("Mehrere gleichnamige Mannschaften vorhanden. Bitte eindeutige Namen verwenden.");
+          return;
+        }
+        var team = matches.SingleOrDefault();
+        if (team == null)
+        {
+          var pos = _dm.GetTeams(slot).Select(t => t.SortPos).DefaultIfEmpty(0U).Max();
+          team = new Team(null, null, value, pos == uint.MaxValue ? pos : pos + 1);
+          _dm.GetTeams(slot).Add(team);
+        }
+        _dm.SetTeamAssignment(_participant, slot, team);
+      }
+      NotifyPropertyChanged(slot == 2 ? nameof(Team2) : nameof(Team3));
+    }
 
     public ParticpantOfRace ParticipantOfRace
     {

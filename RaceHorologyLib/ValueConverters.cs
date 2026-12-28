@@ -363,6 +363,9 @@ namespace RaceHorologyLib
           return "Klasse";
         case "Group":
           return "Gruppe";
+        case "Team": return "Mannschaft 1";
+        case "Team2": return "Mannschaft 2";
+        case "Team3": return "Mannschaft 3";
 
         default:
           return value;

@@ -7,7 +7,6 @@
              mc:Ignorable="d" 
              d:DesignHeight="1000" d:DesignWidth="800">
 
-  <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
     <StackPanel Orientation="Vertical" Grid.IsSharedSizeScope="True">
       <!--<Grid Margin="0,0,0,0">
             <Grid.ColumnDefinitions>
@@ -225,18 +224,23 @@
           <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <DockPanel Height="25" Grid.ColumnSpan="2">
-          <Label DockPanel.Dock="Left" Content="Weitere Wertungen (experimentell)"/>
+          <Label DockPanel.Dock="Left" Content="Weitere Wertungen"/>
           <Separator/>
         </DockPanel>
       </Grid>
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" SharedSizeGroup="Label"/>
-          <ColumnDefinition Width="*"/>
-        </Grid.ColumnDefinitions>
-        <CheckBox x:Name="chkTeam" Content="Team Wertung" Margin="10 5 5 5" Grid.Column="0"/>
-        <local:RaceConfigurationTeamUC x:Name="ucTeam" Grid.Column="1" Width="Auto" HorizontalContentAlignment="Left" HorizontalAlignment="Left"/>
-      </Grid>
+      <StackPanel>
+        <CheckBox x:Name="chkTeam" Content="Mannschaftswertung 1 aktiv" Margin="10,5"/>
+        <Expander Header="Wertung 1 konfigurieren" IsExpanded="True" Margin="10,0">
+          <local:RaceConfigurationTeamUC x:Name="ucTeam" HorizontalAlignment="Left"/>
+        </Expander>
+        <CheckBox x:Name="chkTeam2" Content="Mannschaftswertung 2 aktiv" Margin="10,5"/>
+        <Expander Header="Wertung 2 konfigurieren" Margin="10,0">
+          <local:RaceConfigurationTeamUC x:Name="ucTeam2" HorizontalAlignment="Left"/>
+        </Expander>
+        <CheckBox x:Name="chkTeam3" Content="Mannschaftswertung 3 aktiv" Margin="10,5"/>
+        <Expander Header="Wertung 3 konfigurieren" Margin="10,0">
+          <local:RaceConfigurationTeamUC x:Name="ucTeam3" HorizontalAlignment="Left"/>
+        </Expander>
+      </StackPanel>
     </StackPanel>
-  </ScrollViewer>
 </UserControl>

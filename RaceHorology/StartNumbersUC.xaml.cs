@@ -123,6 +123,8 @@ namespace RaceHorology
         _snaWorkspace.LoadFromRace(_race, true);
 
         UiUtilities.FillGrouping(cmbGrouping, _race.RaceConfiguration.Run1_StartistViewGrouping, _race.RaceConfiguration.ActiveFields);
+        if (_race.GetDataModel().GetTeamGroups().Count > 0)
+          cmbGrouping.Items.Add(new CBItem { Text = "Mannschaftsgruppe", Value = "Participant.Team.Group" });
         txtNotToBeAssigned.Text = Properties.Settings.Default.StartNumbersNotToBeAssigned;
 
         SetupDefaults();
@@ -191,7 +193,7 @@ namespace RaceHorology
       groups.Sort(HasSortableName.ComparisonWithStringFallback);
       foreach (var g in groups)
       {
-        cmbNextGroup.Items.Add(new CBItem { Text = g.ToString(), Value = g });
+        cmbNextGroup.Items.Add(new CBItem { Text = string.IsNullOrEmpty(g.ToString()) ? "Ohne Angabe" : g.ToString(), Value = g });
       }
     }
 
@@ -291,6 +293,7 @@ namespace RaceHorology
       catch (Exception)
       { }
 
+      if (_rpSelector.GroupProperty == "Participant.Team.Group") _rpSelector.SwitchToFirstGroup();
       do
       {
         _rpSelector.AssignParticipants();
@@ -301,7 +304,12 @@ namespace RaceHorology
     private void cmbGrouping_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
       if (cmbGrouping.SelectedValue is CBItem grouping)
+      {
         _rpSelector.GroupProperty = (string)grouping.Value;
+        bool pointsDraw = _rpSelector.GroupProperty != "Participant.Team.Group";
+        if (cmbDirection != null) cmbDirection.IsEnabled = pointsDraw;
+        if (txtVerlosung != null) txtVerlosung.IsEnabled = pointsDraw;
+      }
     }
 
     private void cmbDirection_SelectionChanged(object sender, SelectionChangedEventArgs e)

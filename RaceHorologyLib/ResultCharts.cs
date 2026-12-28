@@ -118,11 +118,13 @@ namespace RaceHorologyLib
     }
 
 
-    public void configureAxisX(Axis axis, RaceResultViewProvider results)
+    public void configureAxisX(Axis axis, RaceResultViewProvider results) => configureAxisX(axis, results.GetView(), false);
+
+    private void configureAxisX(Axis axis, System.ComponentModel.ICollectionView results, bool independentGrouping)
     {
       axis.Minimum = 0.5; // Double.NaN;
       axis.CustomLabels.Clear();
-      var lr = results.GetView() as System.Windows.Data.ListCollectionView;
+      var lr = results as System.Windows.Data.ListCollectionView;
       if (lr.Groups != null)
       {
         int x1 = 1;
@@ -162,7 +164,12 @@ namespace RaceHorologyLib
           var lblName2 = axis.CustomLabels.Add(x2Last - 0.5, (x2 - 1) + 0.5, workaroundGermanUmlaut(name2Last), 1, LabelMarkStyle.LineSideMark);
         }
 
-        axis.Maximum = x2 - 0.5;
+        axis.Maximum = independentGrouping ? Math.Max(1.5, x2 - 0.5) : x2 - 0.5;
+      }
+      else if (independentGrouping)
+      {
+        axis.Maximum = 1.5;
+        axis.CustomLabels.Add(0.5, 1.5, "Gesamt");
       }
 
       // Enable X axis labels automatic fitting
@@ -173,11 +180,13 @@ namespace RaceHorologyLib
     }
 
 
-    public void configureAxisY(Axis axis, RaceResultViewProvider results)
+    public void configureAxisY(Axis axis, RaceResultViewProvider results) => configureAxisY(axis, results.GetView());
+
+    public void configureAxisY(Axis axis, System.ComponentModel.ICollectionView results)
     {
       double timeMax = double.NaN;
       double timeMin = double.NaN;
-      foreach (var v in results.GetView())
+      foreach (var v in results)
       {
         if (v is RaceResultItem result)
         {
@@ -277,6 +286,9 @@ namespace RaceHorologyLib
 
 
     protected void createAndAddChartArea(Chart chart, RaceResultViewProvider results)
+      => createAndAddChartArea(chart, results.GetView(), false);
+
+    private void createAndAddChartArea(Chart chart, System.ComponentModel.ICollectionView results, bool independentGrouping)
     {
       if (chart.ChartAreas.Count() == 0)
       {
@@ -307,16 +319,19 @@ namespace RaceHorologyLib
         chart.Customize += Chart_Customize;
       }
 
-      configureAxisX(chart.ChartAreas[0].AxisX, results);
+      configureAxisX(chart.ChartAreas[0].AxisX, results, independentGrouping);
       configureAxisY(chart.ChartAreas[0].AxisY, results);
       //configureAxisY(chart.ChartAreas[1].AxisY, results);
     }
 
 
     protected void createDataSerieses(RaceResultViewProvider results, Chart chart)
+      => createDataSerieses(results.GetView(), chart, false);
+
+    private void createDataSerieses(System.ComponentModel.ICollectionView results, Chart chart, bool independentGrouping)
     {
       // Populate series data with random data
-      var lr = results.GetView() as System.Windows.Data.ListCollectionView;
+      var lr = results as System.Windows.Data.ListCollectionView;
       if (lr.Groups != null)
       {
         int x = 1;
@@ -324,7 +339,15 @@ namespace RaceHorologyLib
         {
           if (group is System.Windows.Data.CollectionViewGroup cvGroup)
           {
-            System.Windows.Forms.DataVisualization.Charting.Series ds = new Series(cvGroup.GetName());
+            // Keep the original Series construction for existing result charts.
+            string name = cvGroup.GetName();
+            if (independentGrouping && chart.Series.IndexOf(name) >= 0)
+            {
+              int suffix = x;
+              do { name = cvGroup.GetName() + " (" + suffix++ + ")"; }
+              while (chart.Series.IndexOf(name) >= 0);
+            }
+            System.Windows.Forms.DataVisualization.Charting.Series ds = new Series(name);
 
             if (cvGroup.Items.Count > 0)
             {
@@ -349,6 +372,15 @@ namespace RaceHorologyLib
             //chart.Series.Add(dsBB);
           }
         }
+      }
+      else if (independentGrouping)
+      {
+        var ds = new Series("Gesamt");
+        formatDataSeries(ds);
+        fillDataSeries(ds, results, 1);
+        ds.ChartArea = chart.ChartAreas[0].Name;
+        chart.Series.Add(ds);
+        ds.Enabled = true;
       }
     }
 
@@ -412,10 +444,17 @@ namespace RaceHorologyLib
     public void SetupChart(Chart chart, RaceResultViewProvider results)
     {
       createAndAddChartArea(chart, results);
+      chart.Series.Clear();
+      createDataSerieses(results, chart);
+    }
+
+    public void SetupChart(Chart chart, System.ComponentModel.ICollectionView results)
+    {
+      createAndAddChartArea(chart, results, true);
 
       // Setup Data Series
       chart.Series.Clear();
-      createDataSerieses(results, chart);
+      createDataSerieses(results, chart, true);
 
       //chart.SaveImage("", ChartImageFormat.)
     }
@@ -459,6 +498,12 @@ namespace RaceHorologyLib
 
 
     public void RenderToImage(Stream imgStream, RaceResultViewProvider results)
+    {
+      SetupChart(_chart, results);
+      _chart.SaveImage(imgStream, ChartImageFormat.Png);
+    }
+
+    public void RenderToImage(Stream imgStream, System.ComponentModel.ICollectionView results)
     {
 
       SetupChart(_chart, results);

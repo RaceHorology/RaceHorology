@@ -358,15 +358,12 @@ namespace RaceHorologyLib
       RaceResultViewProvider raceVP = GetRaceResultViewProvider(race);
       race.SetResultViewProvider(raceVP);
 
-      if (_config.TeamRaceResultConfig != null)
+      for (int slot = 1; slot <= 3; slot++)
       {
-        var teamVP = new TeamRaceResultViewProvider(_config.TeamRaceResultConfig);
-        teamVP.Init(race, _dataModel);
-        race.SetTeamResultsViewProvider(teamVP);
-      }
-      else
-      {
-        race.SetTeamResultsViewProvider(null);
+        var config = _config.GetTeamRaceResultConfig(slot);
+        var teamVP = config == null ? null : new TeamRaceResultViewProvider(config, slot);
+        teamVP?.Init(race, _dataModel);
+        race.SetTeamResultsViewProvider(teamVP, slot);
       }
 
     }

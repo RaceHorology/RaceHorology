@@ -433,6 +433,12 @@ namespace RaceHorologyLib
     Dictionary<string, GetterFunc> _variableReplacements = new Dictionary<string, GetterFunc>();
 
     bool _firstPage;
+    public Race Race => _race;
+    public int TeamStandingSlot { get; set; }
+    public bool CertificatePerScoringMember { get; set; }
+    public string TeamGrouping { get; set; } = "";
+    // null retains the previous grouping for external callers; empty means no grouping.
+    public string IndividualGrouping { get; set; }
 
 
     public Certificates(Race race, int maxCertificatesPerGroup, bool generateTemplate = false)
@@ -442,13 +448,13 @@ namespace RaceHorologyLib
       _maxCertificatesPerGroup = maxCertificatesPerGroup;
       _generateTemplate = generateTemplate;
 
-      _variableReplacements.Add("<Vorname Name>", (rc, result) => { return result.Participant.Fullname; });
+      _variableReplacements.Add("<Vorname Name>", (rc, result) => { return certificateName(result.Participant); });
       _variableReplacements.Add("<Vorname>", (rc, result) => { return result.Participant.Firstname; });
-      _variableReplacements.Add("<Nachname>", (rc, result) => { return result.Participant.Name; });
+      _variableReplacements.Add("<Nachname>", (rc, result) => { return (result.Participant.Name ?? "").ToUpper(CultureInfo.CurrentCulture); });
       _variableReplacements.Add("<Verein>", (rc, result) => { return result.Participant.Club; });
-      _variableReplacements.Add("<Klasse>", (rc, result) => { return result.Participant.Class.ToString(); });
-      _variableReplacements.Add("<Gruppe>", (rc, result) => { return result.Participant.Group.ToString(); });
-      _variableReplacements.Add("<Kategorie>", (rc, result) => { return result.Participant.Sex.PrettyName.ToString(); });
+      _variableReplacements.Add("<Klasse>", (rc, result) => { return result.Participant.Class?.ToString(); });
+      _variableReplacements.Add("<Gruppe>", (rc, result) => { return result.Participant.Group?.ToString(); });
+      _variableReplacements.Add("<Kategorie>", (rc, result) => { return result.Participant.Sex?.PrettyName.ToString(); });
       _variableReplacements.Add("<Disziplin>", (rc, result) => { return rc.RaceType.ToString(); });
       _variableReplacements.Add("<Platz>", (rc, result) => { return result.Position.ToString(); });
       _variableReplacements.Add("<Zeit>", (rc, result) => { return result.TotalTime.ToRaceTimeString(); });
@@ -482,8 +488,34 @@ namespace RaceHorologyLib
         return;
       }
 
-      var results = _race.GetResultViewProvider().GetView();
-      var lr = results as System.Windows.Data.ListCollectionView;
+      if (TeamStandingSlot > 0)
+      {
+        var config = _race.RaceConfiguration.GetTeamRaceResultConfig(TeamStandingSlot);
+        if (config == null) return;
+        using (var provider = new TeamRaceResultViewProvider(config, TeamStandingSlot))
+        {
+          provider.Init(_race, _race.GetDataModel());
+          provider.ChangeGrouping(TeamGrouping);
+          var teams = provider.GetView().SourceCollection.OfType<TeamResultViewItem>()
+            .Where(t => t.Position > 0 && t.Position <= (uint)Math.Max(0, _maxCertificatesPerGroup)
+              && t.ResultCode == RunResult.EResultCode.Normal).Reverse().ToList();
+          foreach (var team in teams)
+          {
+            if (CertificatePerScoringMember)
+            {
+              foreach (var member in team.RaceResults.OfType<TeamParticipantItem>().Where(m => m.Consider && m.TeamIsRanked))
+                addCertificate(document, member.Original, team);
+            }
+            else
+            {
+              addCertificate(document, null, team);
+            }
+          }
+        }
+        return;
+      }
+
+      var results = PDFReport.CreateGroupedRaceView(_race.GetResultViewProvider(), IndividualGrouping);
       if (results.Groups != null)
       {
         foreach (var group in results.Groups)
@@ -500,7 +532,7 @@ namespace RaceHorologyLib
       else
       {
         var resultItems = results.SourceCollection.Cast<RaceResultItem>().ToList();
-        for (int i = Math.Min(_maxCertificatesPerGroup - 1, resultItems.Count) - 1; i >= 0; i--)
+        for (int i = Math.Min(_maxCertificatesPerGroup, resultItems.Count) - 1; i >= 0; i--)
         {
           var result = resultItems[i] as RaceResultItem;
           if (result.Position > 0)
@@ -520,7 +552,7 @@ namespace RaceHorologyLib
     }
 
 
-    protected void addCertificate(Document document, RaceResultItem result)
+    protected void addCertificate(Document document, RaceResultItem result, TeamResultViewItem team = null)
     {
       var pageSize = document.GetPdfDocument().GetDefaultPageSize();
 
@@ -532,7 +564,7 @@ namespace RaceHorologyLib
 
       foreach (var ti in _certificateModel.TextItems)
       {
-        var par = new Paragraph(replaceVariables(ti.Text, result));
+        var par = new Paragraph(replaceVariables(ti.Text, result, team));
         if (CertificatesUtils.MapIsFontBold(ti.Font))
           par.SetBold();
         if (CertificatesUtils.MapIsFontItalic(ti.Font))
@@ -549,19 +581,46 @@ namespace RaceHorologyLib
       _firstPage = false;
     }
 
-    protected string replaceVariables(string template, RaceResultItem rri)
+    private static string certificateName(RaceParticipant participant)
+      => string.Join(" ", new[] { participant.Firstname?.Trim(), participant.Name?.Trim().ToUpper(CultureInfo.CurrentCulture) }
+        .Where(part => !string.IsNullOrEmpty(part)));
+
+    protected string replaceVariables(string template, RaceResultItem rri, TeamResultViewItem team = null)
     {
       if (_generateTemplate)
         return template;
 
       string result = template;
+      if (team != null)
+      {
+        var cfg = _race.RaceConfiguration.GetTeamRaceResultConfig(TeamStandingSlot);
+        var members = team.RaceResults.OfType<TeamParticipantItem>().Where(m => m.Consider && m.TeamIsRanked).ToList();
+        // Time standings use the scored total (including penalties). For points standings,
+        // show the sum of actual member times only when all scoring members have one.
+        TimeSpan? time = cfg.IsTimeMode ? team.TotalTime :
+          cfg.Modus != PointOrTime.PlacementPointsPerRun && members.Count > 0 && members.All(m => m.Runtime.HasValue)
+            ? (TimeSpan?)TimeSpan.FromTicks(members.Sum(m => m.Runtime.Value.Ticks)) : null;
+        result = result.Replace("<Mannschaft>", team.Name ?? "")
+          .Replace("<Mannschaftsgruppe>", team.Team?.Group?.Name ?? "")
+          .Replace("<Wertung>", _race.RaceConfiguration.GetTeamStandingLabel(TeamStandingSlot))
+          .Replace("<Mannschaftsmitglieder>", string.Join(", ", members.Select(m => certificateName(m.Participant))))
+          .Replace("<Platz>", team.Position.ToString())
+          .Replace("<Zeit>", time.HasValue ? time.ToRaceTimeString() : "")
+          .Replace("<Punkte>", cfg.IsTimeMode ? "" : team.Points.ToString("0.00"));
+        if (rri == null)
+          result = result.Replace("<Vorname Name>", team.Name ?? "").Replace("<Vorname>", "").Replace("<Nachname>", "")
+            .Replace("<Verein>", "").Replace("<Klasse>", "").Replace("<Gruppe>", team.StandingGroup?.ToString() ?? "").Replace("<Kategorie>", "");
+      }
+      else
+        result = result.Replace("<Mannschaft>", "").Replace("<Mannschaftsgruppe>", "").Replace("<Wertung>", "")
+          .Replace("<Mannschaftsmitglieder>", "").Replace("<Punkte>", rri == null || rri.Points < 0 ? "" : rri.Points.ToString("0.00"));
       foreach (var replacement in _variableReplacements)
       {
         if (result.IndexOf(replacement.Key) >= 0)
         {
           try
           {
-            result = result.Replace(replacement.Key, replacement.Value(_race, rri));
+            result = result.Replace(replacement.Key, replacement.Value(_race, rri) ?? "");
           }
           catch (Exception e)
           {

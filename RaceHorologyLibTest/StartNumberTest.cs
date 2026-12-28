@@ -93,6 +93,38 @@ namespace RaceHorologyLibTest
     #endregion
 
     [TestMethod]
+    public void TeamGroupDraw_YoungestFirstAndOnePerTeamPerRound()
+    {
+      var tg = new TestDataGenerator();
+      var race = tg.Model.GetRace(0);
+      var entries = tg.createRaceParticipants(7, cat: tg.findCat('M'));
+      var g1 = new TeamGroup("1", "First", 1);
+      var g2 = new TeamGroup("2", "Second", 2);
+      var a = new Team("1", g1, "A", 1);
+      var b = new Team("2", g1, "B", 2);
+      var c = new Team("3", g2, "C", 3);
+      for (int i = 0; i < entries.Count; i++)
+      {
+        entries[i].Participant.Team = i < 3 ? a : i < 6 ? b : c;
+        entries[i].Participant.Year = (uint)(2010 + i % 3);
+      }
+      var workspace = new StartNumberAssignment();
+      workspace.SetStartNumbersNotToAssign(new uint[] { 1, 4 });
+      var draw = new ParticipantSelector(race, workspace, "Participant.Team.Group");
+      do { draw.AssignParticipants(); } while (draw.SwitchToNextGroup());
+      workspace.SaveToRace(race);
+      var sorted = entries.OrderBy(p => p.StartNumber).ToList();
+      Assert.AreEqual(c, sorted.Last().Team);
+      Assert.IsFalse(sorted.Any(p => p.StartNumber == 1 || p.StartNumber == 4));
+      for (int i = 0; i < 6; i += 2)
+      {
+        Assert.AreNotSame(sorted[i].Team, sorted[i + 1].Team);
+        Assert.AreEqual((uint)(2012 - i / 2), sorted[i].Year);
+        Assert.AreEqual(sorted[i].Year, sorted[i + 1].Year);
+      }
+    }
+
+    [TestMethod]
     [DeploymentItem(@"TestDataBases\TestDB_LessParticipants_MultipleRacesNoStartnumber.mdb")]
     public void ChangeStartNumber()
     {

@@ -15,6 +15,9 @@ namespace RaceHorology
   {
     public string Text;
     public bool NeedsRaceRun = false;
+    public bool IsTeam = false;
+    public bool IsCertificate = false;
+    public bool SupportsGrouping = false;
     public Func<Race, RaceRun, IPDFReport> CreateReport;
     public Func<UserControl> UserControl;
 
@@ -45,6 +48,12 @@ namespace RaceHorology
 
     IPDFReport _currentReport;
     UserControl _currentSubUC;
+    readonly Dictionary<string, string> _printGroupings = new Dictionary<string, string>();
+    bool _fillingGrouping;
+    bool _fillingCertificateControls;
+    bool _certificatePerMember;
+    bool _printing;
+    ReportItem _runSelectionItem;
 
     // Virtual URL that WebResourceRequested answers with the generated report
     const string PdfViewerBaseUrl = "https://report.racehorology.example/";
@@ -66,8 +75,10 @@ namespace RaceHorology
     {
       if (!(bool)e.OldValue && (bool)e.NewValue)
       {
-        UiUtilities.FillCmbRaceRun(cmbRaceRun, _race);
-        cmbRaceRun.SelectCBItem(_race.GetDataModel().GetCurrentRaceRun());
+        if (_race == null) return;
+        fillRunSelection(cmbReport.SelectedItem as ReportItem);
+        if (cmbReport.SelectedItem is ReportItem item && item.NeedsRaceRun && !item.IsTeam)
+          cmbRaceRun.SelectCBItem(_race.GetDataModel().GetCurrentRaceRun());
 
         triggerRefresh();
       }
@@ -75,12 +86,19 @@ namespace RaceHorology
 
     public void Init(Race race)
     {
+      _lblHandler?.Dispose();
       _race = race;
+      _printGroupings.Clear();
+      _currentRI = null;
+      _runSelectionItem = null;
+      _certificatePerMember = false;
+      fillCertificateStandings();
 
       List<ReportItem> items = new List<ReportItem>();
       items.Add(new ReportItem
       {
         Text = "Startliste",
+        SupportsGrouping = true,
         NeedsRaceRun = true,
         CreateReport = (r, rr) => { return (rr.Run == 1) ? (IPDFReport)new StartListReport(rr) : (IPDFReport)new StartListReport2ndRun(rr); },
         UserControl = () => new StdListPrintUC(false)
@@ -95,6 +113,7 @@ namespace RaceHorology
       items.Add(new ReportItem
       {
         Text = "Teilergebnisliste",
+        SupportsGrouping = true,
         NeedsRaceRun = true,
         CreateReport = (r, rr) => { return new RaceRunResultReport(rr); },
         UserControl = () => new StdListPrintUC(false)
@@ -102,12 +121,23 @@ namespace RaceHorology
       items.Add(new ReportItem
       {
         Text = "Ergebnisliste",
+        SupportsGrouping = true,
         NeedsRaceRun = false,
         CreateReport = (r, rr) => { return (r.GetResultViewProvider() is DSVSchoolRaceResultViewProvider) ? new DSVSchoolRaceResultReport(r) : (r.GetResultViewProvider() is FISRaceResultViewProvider) ? new FISRaceResultReport(r) : new RaceResultReport(r); },
         UserControl = () => new StdListPrintUC(true)
       });
-      items.Add(new ReportItem { Text = "Mannschaftsergebnisliste", NeedsRaceRun = false, CreateReport = (r, rr) => { return new TeamRaceResultReport(r); }, UserControl = () => new TeamResultsPrintUC() });
-      items.Add(new ReportItem { Text = "Urkunden", NeedsRaceRun = false, CreateReport = (r, rr) => { return new Certificates(r, 10); }, UserControl = () => new CertificatesPrintUC() });
+      cmbTeamStanding.Items.Clear();
+      for (int slot = 1; slot <= 3; slot++)
+        if (race.RaceConfiguration.GetTeamRaceResultConfig(slot) != null)
+          cmbTeamStanding.Items.Add(new CBItem { Text = race.RaceConfiguration.GetTeamStandingLabel(slot), Value = slot });
+      if (cmbTeamStanding.Items.Count > 0)
+      {
+        cmbTeamStanding.SelectedIndex = 0;
+        items.Add(new ReportItem { Text = "Mannschaftswertungen", IsTeam = true, SupportsGrouping = true,
+          CreateReport = (r, rr) => new TeamRaceResultReport(r, (int)((CBItem)cmbTeamStanding.SelectedValue).Value) { SelectedRun = rr, Grouping = "" },
+          UserControl = () => new TeamResultsPrintUC() });
+      }
+      items.Add(new ReportItem { Text = "Urkunden", IsCertificate = true, SupportsGrouping = true, NeedsRaceRun = false, CreateReport = (r, rr) => { return new Certificates(r, 10); }, UserControl = () => new CertificatesPrintUC() });
       items.Add(new ReportItem { Text = "Zeitnehmer Checkliste", NeedsRaceRun = true, CreateReport = (r, rr) => { return (rr.Run == 1) ? (IPDFReport)new TimerReport(rr) : (IPDFReport)new TimerReport(rr); } });
       items.Add(new ReportItem { Text = "Schiedsrichter Protokoll", NeedsRaceRun = true, CreateReport = (r, rr) => { return new RefereeProtocol(rr); } });
       items.Add(new ReportItem { Text = "Schiedsrichterbericht", NeedsRaceRun = false, CreateReport = (r, rr) => { return new RefereeReport(r); } });
@@ -115,7 +145,9 @@ namespace RaceHorology
       cmbReport.ItemsSource = items;
       cmbReport.SelectedIndex = 0;
 
-      UiUtilities.FillCmbRaceRun(cmbRaceRun, _race);
+      fillRunSelection(cmbReport.SelectedItem as ReportItem);
+      fillCertificateSelection();
+      fillGroupingSelection();
 
       _lblHandler = new RaceCompletedWarningLabelHandler(_race, lblWarning);
 
@@ -128,8 +160,47 @@ namespace RaceHorology
 
     private async void btnPrint_Click(object sender, RoutedEventArgs e)
     {
+      if (_printing) return;
+      _printing = true;
+      btnPrint.IsEnabled = false;
+      try { await printSelectedReport(); }
+      finally { _printing = false; btnPrint.IsEnabled = pdfViewer.Visibility == Visibility.Visible; triggerRefresh(); }
+    }
+
+    private async Task printSelectedReport()
+    {
       if (!await initPdfViewer())
         return;
+      var report = prepareSelectedReport();
+      if (report == null) return;
+      using (var stream = new MemoryStream())
+      {
+        report.Generate(stream);
+        _pdfData = stream.ToArray();
+      }
+      var loaded = new TaskCompletionSource<bool>();
+      var url = PdfViewerBaseUrl + "report" + (++_pdfVersion) + ".pdf";
+      ulong? navigationId = null;
+      EventHandler<CoreWebView2NavigationStartingEventArgs> starting = (s, args) =>
+      { if (args.Uri == url) navigationId = args.NavigationId; };
+      EventHandler<CoreWebView2NavigationCompletedEventArgs> completed = (s, args) =>
+      { if (navigationId == args.NavigationId) loaded.TrySetResult(args.IsSuccess); };
+      pdfViewer.CoreWebView2.NavigationStarting += starting;
+      pdfViewer.CoreWebView2.NavigationCompleted += completed;
+      try
+      {
+        pdfViewer.CoreWebView2.Navigate(url);
+        if (await Task.WhenAny(loaded.Task, Task.Delay(15000)) != loaded.Task || !await loaded.Task)
+        {
+          MessageBox.Show("Die aktuelle PDF-Vorschau konnte nicht geladen werden. Bitte erneut versuchen.", "Drucken");
+          return;
+        }
+      }
+      finally
+      {
+        pdfViewer.CoreWebView2.NavigationStarting -= starting;
+        pdfViewer.CoreWebView2.NavigationCompleted -= completed;
+      }
 
       // The classic Windows print dialog is more compact than the one of WebView2; the preview is shown above anyway.
       // Only the WinForms dialog without UseEXDialog gets the classic one, Windows 11 replaces the newer API (used by WPF) with its modern dialog.
@@ -175,9 +246,138 @@ namespace RaceHorology
     {
       if (cmbReport.SelectedItem is ReportItem ri)
       {
-        cmbRaceRun.IsEnabled = ri.NeedsRaceRun;
+        cmbTeamStanding.Visibility = ri.IsTeam ? Visibility.Visible : Visibility.Collapsed;
+        fillRunSelection(ri);
+        fillCertificateSelection();
+        fillGroupingSelection();
         triggerRefresh();
       }
+    }
+
+    private void fillRunSelection(ReportItem ri)
+    {
+      if (_race == null || ri == null) return;
+      cmbRaceRun.Visibility = ri.IsCertificate ? Visibility.Collapsed : Visibility.Visible;
+      if (ri.IsCertificate) return;
+      bool sameReport = _runSelectionItem == ri;
+      _runSelectionItem = ri;
+      var previousRun = (cmbRaceRun.SelectedValue as CBItem)?.Value as RaceRun;
+      UiUtilities.FillCmbRaceRun(cmbRaceRun, _race);
+      if (ri.IsTeam)
+      {
+        cmbRaceRun.Items.Insert(0, new CBItem { Text = "Gesamt", Value = null });
+        if (!sameReport || previousRun == null || !cmbRaceRun.SelectCBItem(previousRun)) cmbRaceRun.SelectedIndex = 0;
+      }
+      else if (previousRun != null) cmbRaceRun.SelectCBItem(previousRun);
+      cmbRaceRun.IsEnabled = ri.NeedsRaceRun || ri.IsTeam;
+    }
+
+    private void cmbTeamStanding_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      if (cmbReport.SelectedItem is ReportItem ri && ri.IsTeam)
+      { _currentRI = null; fillGroupingSelection(); triggerRefresh(); }
+    }
+
+    private int certificateStandingSlot => (cmbCertificateStanding.SelectedItem as CBItem)?.Value is int slot ? slot : 0;
+
+    private void fillCertificateStandings()
+    {
+      _fillingCertificateControls = true;
+      try
+      {
+        cmbCertificateStanding.Items.Clear();
+        cmbCertificateStanding.Items.Add(new CBItem { Text = "Einzelwertung", Value = 0 });
+        for (int slot = 1; slot <= 3; slot++)
+          if (_race.RaceConfiguration.GetTeamRaceResultConfig(slot) != null)
+            cmbCertificateStanding.Items.Add(new CBItem { Text = _race.RaceConfiguration.GetTeamStandingLabel(slot), Value = slot });
+        cmbCertificateStanding.SelectedIndex = 0;
+        cmbCertificateMode.Items.Clear();
+        cmbCertificateMode.Items.Add(new CBItem { Text = "Je Mannschaft", Value = false });
+        cmbCertificateMode.Items.Add(new CBItem { Text = "Je Läufer", Value = true });
+        cmbCertificateMode.SelectCBItem(true);
+      }
+      finally { _fillingCertificateControls = false; }
+    }
+
+    private void fillCertificateSelection()
+    {
+      if (cmbCertificateStanding == null || cmbCertificateMode == null) return;
+      bool certificate = cmbReport.SelectedItem is ReportItem item && item.IsCertificate;
+      bool team = certificateStandingSlot > 0;
+      _fillingCertificateControls = true;
+      try
+      {
+        cmbCertificateStanding.Visibility = cmbCertificateMode.Visibility = certificate ? Visibility.Visible : Visibility.Collapsed;
+        cmbCertificateMode.IsEnabled = team;
+        cmbCertificateMode.SelectCBItem(team ? _certificatePerMember : true);
+        if (certificate && _currentSubUC is CertificatesPrintUC options)
+          options.SetTeamMode(team);
+      }
+      finally { _fillingCertificateControls = false; }
+    }
+
+    private void cmbCertificateStanding_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      if (_fillingCertificateControls || !(cmbReport.SelectedItem is ReportItem item) || !item.IsCertificate) return;
+      fillCertificateSelection();
+      fillGroupingSelection();
+      triggerRefresh();
+    }
+
+    private void cmbCertificateMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      if (_fillingCertificateControls || !(cmbReport.SelectedItem is ReportItem item) || !item.IsCertificate || certificateStandingSlot == 0) return;
+      _certificatePerMember = (cmbCertificateMode.SelectedItem as CBItem)?.Value is bool perMember && perMember;
+      triggerRefresh();
+    }
+
+    private string groupingKey(ReportItem item)
+    {
+      if (item.IsCertificate) return item.Text + ":" + certificateStandingSlot;
+      return item.Text + (item.IsTeam ? ":" + ((cmbTeamStanding.SelectedItem as CBItem)?.Value ?? 0) : "");
+    }
+
+    private void fillGroupingSelection()
+    {
+      if (cmbGrouping == null || _race == null) return;
+      var item = cmbReport.SelectedItem as ReportItem;
+      cmbGrouping.Visibility = item?.SupportsGrouping == true ? Visibility.Visible : Visibility.Collapsed;
+      if (item?.SupportsGrouping != true) return;
+      bool teamGrouping = item.IsTeam || (item.IsCertificate && certificateStandingSlot > 0);
+      _fillingGrouping = true;
+      try
+      {
+        string key = groupingKey(item);
+        if (!_printGroupings.TryGetValue(key, out string grouping))
+        {
+          // Initial suggestion only; afterwards the print grouping is independent.
+          var run = (cmbRaceRun.SelectedItem as CBItem)?.Value as RaceRun ?? _race.GetRun(0);
+          grouping = teamGrouping ? "" : item.Text == "Startliste" ? run?.GetStartListProvider()?.ActiveGrouping
+            : item.Text == "Teilergebnisliste" ? run?.GetResultViewProvider()?.ActiveGrouping
+            : _race.GetResultViewProvider()?.ActiveGrouping;
+          grouping = grouping ?? "";
+        }
+        cmbGrouping.Items.Clear();
+        cmbGrouping.Items.Add(new CBItem { Text = "Ohne Unterteilung", Value = "" });
+        cmbGrouping.Items.Add(new CBItem { Text = "Kategorie", Value = "Participant.Sex" });
+        cmbGrouping.Items.Add(new CBItem { Text = "Klasse", Value = "Participant.Class" });
+        cmbGrouping.Items.Add(new CBItem { Text = "Gruppe", Value = "Participant.Group" });
+        if (!teamGrouping) cmbGrouping.Items.Add(new CBItem { Text = "Verein", Value = "Participant.Club" });
+        cmbGrouping.Items.Add(new CBItem { Text = "Verband/Nation", Value = "Participant.Nation" });
+        int slot = item.IsTeam ? (int)((cmbTeamStanding.SelectedItem as CBItem)?.Value ?? 1) : item.IsCertificate && teamGrouping ? certificateStandingSlot : 1;
+        if (teamGrouping || _race.GetDataModel().GetTeamGroups(slot).Count > 0)
+          cmbGrouping.Items.Add(new CBItem { Text = "Mannschaftsgruppe", Value = teamGrouping ? "Team.Group" : "Participant.TeamGroup" });
+        if (!cmbGrouping.SelectCBItem(grouping)) cmbGrouping.SelectedIndex = 0;
+        _printGroupings[key] = (cmbGrouping.SelectedItem as CBItem)?.Value as string ?? "";
+      }
+      finally { _fillingGrouping = false; }
+    }
+
+    private void cmbGrouping_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+      if (_fillingGrouping || !(cmbReport.SelectedItem is ReportItem item) || !item.SupportsGrouping) return;
+      _printGroupings[groupingKey(item)] = (cmbGrouping.SelectedItem as CBItem)?.Value as string ?? "";
+      triggerRefresh();
     }
 
     private void cmbRaceRun_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -191,8 +391,9 @@ namespace RaceHorology
 
     private void GenerateReportPreview()
     {
-      if (_currentReport != null)
-        RaceListsUC.CreateAndOpenReport(_currentReport);
+      var report = prepareSelectedReport();
+      if (report != null)
+        RaceListsUC.CreateAndOpenReport(report);
     }
 
 
@@ -204,18 +405,16 @@ namespace RaceHorology
 
     private async void refreshPdf()
     {
-      var reportGenerator = getSelectedReport();
+      if (_printing) return;
+      var reportGenerator = prepareSelectedReport();
       if (reportGenerator != null)
       {
-        var reportSubUC = _currentSubUC as IReportSubUC;
-        if (reportSubUC != null)
-          reportSubUC.Apply(_currentReport);
 
         MemoryStream ms = new MemoryStream();
         _currentReport.Generate(ms);
         _pdfData = ms.ToArray();
 
-        if (await initPdfViewer())
+        if (await initPdfViewer() && !_printing)
           // A new URL per refresh, otherwise the viewer may show a cached version
           pdfViewer.CoreWebView2.Navigate(PdfViewerBaseUrl + "report" + (++_pdfVersion) + ".pdf");
       }
@@ -278,17 +477,44 @@ namespace RaceHorology
       refreshPdf();
     }
 
+    private IPDFReport prepareSelectedReport()
+    {
+      var report = getSelectedReport();
+      if (report == null) return null;
+      (_currentSubUC as IReportSubUC)?.Apply(report);
+      string grouping = (cmbGrouping.SelectedItem as CBItem)?.Value as string ?? "";
+      if (report is PDFReport list && cmbReport.SelectedItem is ReportItem item && item.SupportsGrouping)
+        list.Grouping = grouping;
+      if (report is Certificates certificates)
+      {
+        certificates.TeamStandingSlot = certificateStandingSlot;
+        certificates.CertificatePerScoringMember = certificateStandingSlot > 0 && _certificatePerMember;
+        if (certificateStandingSlot > 0) certificates.TeamGrouping = grouping;
+        else certificates.IndividualGrouping = grouping;
+        (_currentSubUC as CertificatesPrintUC)?.SetTeamMode(certificateStandingSlot > 0);
+      }
+      return report;
+    }
+
     private IPDFReport getSelectedReport()
     {
       if (cmbReport.SelectedItem is ReportItem ri)
       {
         RaceRun selectedRaceRun = null;
-        if (ri.NeedsRaceRun)
+        if (ri.NeedsRaceRun || ri.IsTeam)
         {
           CBItem selected = cmbRaceRun.SelectedValue as CBItem;
           selectedRaceRun = selected?.Value as RaceRun;
         }
-        if (_currentRI == ri && (!ri.NeedsRaceRun || (ri.NeedsRaceRun && _currentRIRun == selectedRaceRun)))
+        if (ri.NeedsRaceRun && selectedRaceRun == null) return null;
+        if (ri.IsTeam && !(cmbTeamStanding.SelectedItem is CBItem)) return null;
+        if (_currentRI == ri && ri.IsTeam && _currentReport is TeamRaceResultReport teamReport)
+        {
+          teamReport.SelectedRun = selectedRaceRun;
+          _currentRIRun = selectedRaceRun;
+          return teamReport;
+        }
+        if (_currentRI == ri && (!(ri.NeedsRaceRun || ri.IsTeam) || _currentRIRun == selectedRaceRun))
           return _currentReport;
 
         if (_currentSubUC != null)
@@ -310,6 +536,10 @@ namespace RaceHorology
 
           var reportSubUC = _currentSubUC as IReportSubUC;
           reportSubUC.HandleReportGenerator(_currentReport);
+          uc.AddHandler(ComboBox.SelectionChangedEvent, new SelectionChangedEventHandler((s, e) => triggerRefresh()));
+          uc.AddHandler(CheckBox.CheckedEvent, new RoutedEventHandler((s, e) => triggerRefresh()));
+          uc.AddHandler(CheckBox.UncheckedEvent, new RoutedEventHandler((s, e) => triggerRefresh()));
+          uc.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((s, e) => triggerRefresh()));
         }
 
         return _currentReport;

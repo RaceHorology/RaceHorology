@@ -100,7 +100,7 @@ namespace RaceHorology
       {
         Database importDB = new Database();
         importDB.Connect(openFileDialog.FileName);
-        AppDataModel importModel = new AppDataModel(importDB);
+        AppDataModel importModel = new AppDataModel(importDB, syncDsvTeamFlag: false);
         _cgVM.Clear();
         _cgVM.Import(importModel);
       }
@@ -115,7 +115,7 @@ namespace RaceHorology
       {
         Database importDB = new Database();
         importDB.Connect(openFileDialog.FileName);
-        AppDataModel importModel = new AppDataModel(importDB);
+        AppDataModel importModel = new AppDataModel(importDB, syncDsvTeamFlag: false);
         _cgVM.Import(importModel);
       }
     }

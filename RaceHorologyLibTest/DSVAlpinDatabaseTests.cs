@@ -52,6 +52,52 @@ namespace RaceHorologyLibTest
   [TestClass]
   public class DSVAlpinDatabaseTests
   {
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_LessParticipants_MultipleRaces.mdb")]
+    public void TeamFlag_RoundTripKeepsRunsAndExtraStandings()
+    {
+      string path = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_LessParticipants_MultipleRaces.mdb");
+      var db = new Database(); db.Connect(path);
+      var model = new AppDataModel(db);
+      var runs = model.GetRaces().Select(r => r.GetMaxRun()).ToArray();
+      foreach (var race in model.GetRaces())
+      {
+        var cfg = race.RaceConfiguration.Copy();
+        cfg.TeamRaceResultConfig = null;
+        cfg.TeamRaceResultConfig2 = new TeamRaceResultConfig { Modus = PointOrTime.Time, NumberOfMembersMax = 2 };
+        race.RaceConfiguration = cfg;
+      }
+      Assert.AreEqual(false, db.GetTeamStandingEnabled().Value);
+      var first = model.GetRace(0).RaceConfiguration.Copy();
+      first.TeamRaceResultConfig = new TeamRaceResultConfig { Title = "Vereinswertung Test",
+        Modus = PointOrTime.Time, NumberOfMembersMin = 2, NumberOfMembersMax = 4,
+        GenderMode = TeamGenderMode.Mixed, Penalty_NumberOfMembersMinDifferentSex = 1,
+        QuotaFailure = TeamQuotaFailure.FixedPenalty, Penalty_TimeInSeconds = 15 };
+      model.GetRace(0).RaceConfiguration = first;
+      Assert.AreEqual(true, db.GetTeamStandingEnabled().Value);
+      model.Close();
+
+      db = new Database(); db.Connect(path); db.SetTeamStandingEnabled(false);
+      model = new AppDataModel(db);
+      Assert.IsTrue(model.GetRaces().All(r => r.RaceConfiguration.TeamRaceResultConfig == null));
+      Assert.IsTrue(model.GetRaces().All(r => r.RaceConfiguration.TeamRaceResultConfig2 != null));
+      Assert.IsTrue(TeamRaceResultConfig.AreEqual(first.TeamRaceResultConfig,
+        model.GetRace(0).RaceConfiguration.GetStoredTeamRaceResultConfig(1)));
+      CollectionAssert.AreEqual(runs, model.GetRaces().Select(r => r.GetMaxRun()).ToArray());
+      model.Close();
+      db = new Database(); db.Connect(path); db.SetTeamStandingEnabled(true);
+      model = new AppDataModel(db, syncDsvTeamFlag: false);
+      Assert.IsTrue(model.GetRaces().All(r => r.RaceConfiguration.TeamRaceResultConfig == null));
+      model.Close();
+      db = new Database(); db.Connect(path); model = new AppDataModel(db);
+      Assert.IsTrue(model.GetRaces().All(r => r.RaceConfiguration.TeamRaceResultConfig != null));
+      Assert.IsTrue(TeamRaceResultConfig.AreEqual(first.TeamRaceResultConfig,
+        model.GetRace(0).RaceConfiguration.GetTeamRaceResultConfig(1)));
+      Assert.IsTrue(model.GetRaces().All(r => r.RaceConfiguration.TeamRaceResultConfig2 != null));
+      CollectionAssert.AreEqual(runs, model.GetRaces().Select(r => r.GetMaxRun()).ToArray());
+      model.Close();
+    }
+
     public DSVAlpinDatabaseTests()
     {
       SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());

@@ -864,8 +864,9 @@ namespace RaceHorologyLib
     public static string GetName(this System.Windows.Data.CollectionViewGroup cvGroup)
     {
       string groupName = string.Empty;
-      if (cvGroup?.Name != null)
-        groupName = cvGroup.Name.ToString();
+      if (cvGroup != null)
+        groupName = cvGroup.Name == null || ReferenceEquals(cvGroup.Name, System.Windows.DependencyProperty.UnsetValue)
+          ? "Ohne Angabe" : cvGroup.Name.ToString();
 
       return groupName;
     }

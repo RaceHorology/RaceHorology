@@ -405,7 +405,7 @@ namespace RaceHorologyLib
 
     public Team(string id, TeamGroup group, string name, uint sortpos) : base(id, name, sortpos)
     {
-      _group = group;
+      Group = group;
     }
 
     public override string ToString()
@@ -735,6 +735,7 @@ namespace RaceHorologyLib
     public ParticipantClass Class { get => _participant.Class; }
     public ParticipantGroup Group { get => _participant.Group; }
     public Team Team { get => _participant.Team; }
+    public TeamGroup TeamGroup => _participant.Team?.Group;
 
     public uint StartNumber
     {
@@ -769,6 +770,7 @@ namespace RaceHorologyLib
     private void OnParticipantPropertyChanged(object sender, PropertyChangedEventArgs args)
     {
       NotifyPropertyChanged(args.PropertyName);
+      if (args.PropertyName == nameof(Team)) NotifyPropertyChanged(nameof(TeamGroup));
     }
 
     #endregion

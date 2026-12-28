@@ -127,8 +127,13 @@ namespace RaceHorologyLib
     /// Constructor
     /// </summary>
     /// <param name="db">An object that represents the database backend. Typically a object of type DSVAlpin.Database for DSV-Alpin Databases</param>
-    public AppDataModel(IAppDataModelDataBase db)
+    private readonly bool _syncDsvTeamFlag;
+    private bool _syncingTeamFlag = true;
+    private const string TeamFlagKey = "RH_DSVAlpinTeamStandingLastSync";
+
+    public AppDataModel(IAppDataModelDataBase db, bool syncDsvTeamFlag = true)
     {
+      _syncDsvTeamFlag = syncDsvTeamFlag;
       //// DB Backend ////
       _db = db;
 
@@ -159,6 +164,7 @@ namespace RaceHorologyLib
       _participants = _db.GetParticipants();
       // Get notification if a participant got changed / added / removed and trigger storage in DB
       _participantsDelegatorDB = new DatabaseDelegatorParticipant(_participants, _db);
+      _participants.CollectionChanged += onExtraParticipantRemoved;
 
       _races = new ObservableCollection<Race>();
 
@@ -167,6 +173,9 @@ namespace RaceHorologyLib
         _races.Add(new Race(_db, this, raceProperties));
       // Get notification if a race got changed / added / removed and trigger storage in DB
       _competitionDelegatorDB = new DatabaseDelegatorCompetition(this, _db);
+      _syncingTeamFlag = false;
+      syncTeamFlagOnOpen();
+      _races.CollectionChanged += (sender, args) => SyncTeamStandingFlagFromRaceConfig();
 
       if (_races.Count > 0)
         _currentRace = _races.First();
@@ -194,6 +203,10 @@ namespace RaceHorologyLib
       _particpantClassesDelegatorDB = null;
       _particpantGroupsDelegatorDB = null;
 
+      if (_races != null)
+        foreach (var race in _races)
+          for (int slot = 1; slot <= 3; slot++) race.GetTeamResultsViewProvider(slot)?.Dispose();
+      if (_participants != null) _participants.CollectionChanged -= onExtraParticipantRemoved;
       _races = null;
       _particpantGroups = null;
       _particpantClasses = null;
@@ -235,14 +248,148 @@ namespace RaceHorologyLib
     {
       return _particpantClasses;
     }
-    public ObservableCollection<Team> GetTeams()
+    // Extra assignments use the existing database key/value store; slot 1 remains the original Team field.
+    public event EventHandler TeamAssignmentsChanged;
+    private readonly Dictionary<string, string> _extraTeamIds = new Dictionary<string, string>();
+    private readonly Dictionary<int, ExtraTeamRegistry> _extraTeamRegistries = new Dictionary<int, ExtraTeamRegistry>();
+
+    private sealed class ExtraTeamRegistry
     {
-      return _teams;
+      public readonly ItemsChangeObservableCollection<Team> Teams = new ItemsChangeObservableCollection<Team>();
+      public readonly ItemsChangeObservableCollection<TeamGroup> Groups = new ItemsChangeObservableCollection<TeamGroup>();
+      public bool Saving;
     }
-    public ObservableCollection<TeamGroup> GetTeamGroups()
+    private sealed class TeamRegistryRecord
     {
-      return _teamGroups;
+      public List<TeamGroupRecord> Groups = new List<TeamGroupRecord>();
+      public List<TeamRecord> Teams = new List<TeamRecord>();
     }
+    private class TeamGroupRecord
+    {
+      public string Id;
+      public string Name;
+      public uint SortPos;
+    }
+    private sealed class TeamRecord : TeamGroupRecord
+    {
+      public string GroupId;
+    }
+    private void storeVerifiedTeamValue(string key, string value)
+    {
+      _db.StoreKeyValue(key, value);
+      if (_db.GetKeyValue(key) != value)
+        throw new InvalidOperationException("Mannschaftsdaten konnten nicht gespeichert werden: " + key);
+    }
+    private string registryKey(int slot) => "RH.TeamStanding." + slot + ".Definitions";
+    private ExtraTeamRegistry getExtraTeamRegistry(int slot)
+    {
+      if (slot < 2 || slot > 3) throw new ArgumentOutOfRangeException(nameof(slot));
+      if (_extraTeamRegistries.TryGetValue(slot, out var existing)) return existing;
+      var registry = new ExtraTeamRegistry();
+      var raw = _db.GetKeyValue(registryKey(slot));
+      // Never replace a malformed existing registry by an empty one.
+      var saved = string.IsNullOrEmpty(raw) ? new TeamRegistryRecord()
+        : Newtonsoft.Json.JsonConvert.DeserializeObject<TeamRegistryRecord>(raw);
+      if (saved == null || saved.Groups == null || saved.Teams == null)
+        throw new InvalidOperationException("Ungültige Mannschaftsdaten für Wertung " + slot);
+      foreach (var group in saved.Groups)
+        registry.Groups.Add(new TeamGroup(group.Id, group.Name, group.SortPos));
+      foreach (var team in saved.Teams)
+      {
+        var t = new Team(team.Id, null, team.Name, team.SortPos);
+        t.Group = registry.Groups.FirstOrDefault(g => g.Id == team.GroupId);
+        registry.Teams.Add(t);
+      }
+      _extraTeamRegistries.Add(slot, registry);
+      registry.Teams.CollectionChanged += (sender, args) => saveExtraTeamRegistry(slot, true);
+      registry.Groups.CollectionChanged += (sender, args) => saveExtraTeamRegistry(slot, true);
+      registry.Teams.ItemChanged += (sender, args) => saveExtraTeamRegistry(slot, false);
+      registry.Groups.ItemChanged += (sender, args) => saveExtraTeamRegistry(slot, false);
+      return registry;
+    }
+    private void saveExtraTeamRegistry(int slot, bool cleanup)
+    {
+      var registry = getExtraTeamRegistry(slot);
+      if (registry.Saving) return;
+      registry.Saving = true;
+      try
+      {
+        // RH-only GUIDs are never inserted into DSVAlpin's numeric ID fields.
+        foreach (var g in registry.Groups)
+          if (string.IsNullOrEmpty(g.Id)) g.Id = Guid.NewGuid().ToString("N");
+        foreach (var t in registry.Teams)
+        {
+          if (string.IsNullOrEmpty(t.Id)) t.Id = Guid.NewGuid().ToString("N");
+          if (t.Group != null && !registry.Groups.Contains(t.Group)) t.Group = null;
+        }
+        var snapshot = new TeamRegistryRecord
+        {
+          Groups = registry.Groups.Select(g => new TeamGroupRecord { Id = g.Id, Name = g.Name, SortPos = g.SortPos }).ToList(),
+          Teams = registry.Teams.Select(t => new TeamRecord { Id = t.Id, Name = t.Name, SortPos = t.SortPos, GroupId = t.Group?.Id }).ToList()
+        };
+        storeVerifiedTeamValue(registryKey(slot), Newtonsoft.Json.JsonConvert.SerializeObject(snapshot));
+        if (cleanup && _participants != null)
+        {
+          var ids = new HashSet<string>(registry.Teams.Select(t => t.Id));
+          foreach (var p in _participants)
+            if (!string.IsNullOrEmpty(p.Id) && !string.IsNullOrEmpty(extraTeamId(p, slot)) && !ids.Contains(extraTeamId(p, slot)))
+              SetTeamAssignment(p, slot, null);
+        }
+      }
+      finally { registry.Saving = false; }
+      TeamAssignmentsChanged?.Invoke(this, EventArgs.Empty);
+    }
+    private void onExtraParticipantRemoved(object sender, NotifyCollectionChangedEventArgs e)
+    {
+      if (e.Action != NotifyCollectionChangedAction.Remove) return;
+      foreach (Participant participant in e.OldItems)
+      {
+        if (string.IsNullOrEmpty(participant.Id)) continue;
+        // Jet can reuse the highest deleted ID. Never inherit obsolete assignments.
+        for (int slot = 2; slot <= 3; slot++)
+        {
+          var key = teamAssignmentKey(participant, slot);
+          if (!string.IsNullOrEmpty(extraTeamId(participant, slot))) storeVerifiedTeamValue(key, "");
+          _extraTeamIds.Remove(key);
+        }
+      }
+    }
+    private string teamAssignmentKey(Participant p, int slot) => "RH.TeamStanding." + slot + ".Assignment." + p.Id;
+    private string extraTeamId(Participant p, int slot)
+    {
+      var key = teamAssignmentKey(p, slot);
+      if (!_extraTeamIds.TryGetValue(key, out string id))
+        _extraTeamIds[key] = id = _db.GetKeyValue(key);
+      return id;
+    }
+    public Team GetTeamAssignment(Participant p, int slot)
+    {
+      if (slot == 1) return p.Team;
+      if (slot < 2 || slot > 3) throw new ArgumentOutOfRangeException(nameof(slot));
+      if (string.IsNullOrEmpty(p.Id)) return null;
+      var id = extraTeamId(p, slot);
+      return string.IsNullOrEmpty(id) ? null : GetTeams(slot).FirstOrDefault(t => t.Id == id);
+    }
+    public void SetTeamAssignment(Participant p, int slot, Team team)
+    {
+      if (slot == 1) { p.Team = team; return; }
+      if (slot < 2 || slot > 3) throw new ArgumentOutOfRangeException(nameof(slot));
+      if (string.IsNullOrEmpty(p.Id) || (team != null && string.IsNullOrEmpty(team.Id)))
+        throw new InvalidOperationException("Teilnehmer und Mannschaft müssen zuerst gespeichert sein.");
+      if (team != null && !GetTeams(slot).Any(t => ReferenceEquals(t, team)))
+        throw new InvalidOperationException("Die Mannschaft gehört zu einer anderen Wertung.");
+      var key = teamAssignmentKey(p, slot);
+      var id = team?.Id ?? "";
+      if (extraTeamId(p, slot) == id) return;
+      storeVerifiedTeamValue(key, id);
+      _extraTeamIds[key] = id;
+      TeamAssignmentsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public ObservableCollection<Team> GetTeams() => _teams;
+    public ObservableCollection<Team> GetTeams(int slot) => slot == 1 ? _teams : getExtraTeamRegistry(slot).Teams;
+    public ObservableCollection<TeamGroup> GetTeamGroups() => _teamGroups;
+    public ObservableCollection<TeamGroup> GetTeamGroups(int slot) => slot == 1 ? _teamGroups : getExtraTeamRegistry(slot).Groups;
 
     #region Race Management
     public ObservableCollection<Race> GetRaces()
@@ -364,7 +511,58 @@ namespace RaceHorologyLib
         _globalRaceConfig = value.Copy();
         storeRaceConfig();
         NotifyPropertyChanged();
+        SyncTeamStandingFlagFromRaceConfig();
       }
+    }
+
+    private bool anyTeamStanding1() => _races.Count == 0 ? _globalRaceConfig.TeamRaceResultConfig != null
+      : _races.Any(r => r.RaceConfiguration.TeamRaceResultConfig != null);
+
+    private void syncTeamFlagOnOpen()
+    {
+      if (!_syncDsvTeamFlag || !(_db is Database database)) return;
+      _syncingTeamFlag = true;
+      try
+      {
+        var external = database.GetTeamStandingEnabled();
+        if (!external.HasValue) return;
+        string last = _db.GetKeyValue(TeamFlagKey);
+        bool hasMarker = last == "0" || last == "1";
+        bool changedOutside = hasMarker && (last == "1") != external.Value;
+        // A preset inferred from the DSV competition type is not an explicit RH
+        // global configuration. Re-evaluate the external flag on every open in that case.
+        bool hasStoredGlobal = !string.IsNullOrEmpty(_db.GetKeyValue("GlobalRaceConfig"));
+        bool enable = external.Value && !anyTeamStanding1() && (!hasMarker || changedOutside || !hasStoredGlobal);
+        bool disable = !external.Value && changedOutside;
+        if (enable || disable)
+        {
+          // Preserve local-vs-global inheritance and the independent standings 2/3.
+          _globalRaceConfig.SetTeamStandingEnabled(1, enable);
+          // Do not turn an inferred preset into a persistent override simply by
+          // importing the DSV flag. Explicitly saved custom settings still persist.
+          if (hasStoredGlobal)
+            _db.StoreKeyValue("GlobalRaceConfig", Newtonsoft.Json.JsonConvert.SerializeObject(_globalRaceConfig, Newtonsoft.Json.Formatting.Indented));
+          foreach (var race in _races)
+            race.SyncDsvTeamConfig(enable);
+        }
+      }
+      catch (Exception e) { logger.Warn(e, "DSVAlpin Mannschaftswertung konnte nicht gelesen werden"); return; }
+      finally { _syncingTeamFlag = false; }
+      SyncTeamStandingFlagFromRaceConfig();
+    }
+
+    internal void SyncTeamStandingFlagFromRaceConfig()
+    {
+      if (!_syncDsvTeamFlag || _syncingTeamFlag || _races == null || !(_db is Database database)) return;
+      try
+      {
+        bool enabled = anyTeamStanding1();
+        var dbValue = database.GetTeamStandingEnabled();
+        if (!dbValue.HasValue) return;
+        if (dbValue.Value != enabled) database.SetTeamStandingEnabled(enabled);
+        _db.StoreKeyValue(TeamFlagKey, enabled ? "1" : "0");
+      }
+      catch (Exception e) { logger.Warn(e, "DSVAlpin Mannschaftswertung konnte nicht synchronisiert werden"); }
     }
 
     protected void storeRaceConfig()
@@ -540,8 +738,10 @@ namespace RaceHorologyLib
       void removeTeamFromParticipants(Team t)
       {
         foreach (var p in _participants)
-          if (p.Team == t)
-            p.Team = null;
+        {
+          if (p.Team == t) p.Team = null;
+
+        }
       }
 
       switch (e.Action)
@@ -765,7 +965,7 @@ namespace RaceHorologyLib
     private ItemsChangeObservableCollection<RaceParticipant> _participants;
     private List<(RaceRun, DatabaseDelegatorRaceRun)> _runs;
     private RaceResultViewProvider _raceResultsProvider;
-    private TeamRaceResultViewProvider _teamResultsProvider;
+    private readonly TeamRaceResultViewProvider[] _teamResultsProviders = new TeamRaceResultViewProvider[3];
 
     /// <summary>PropertyChanged is raised with these names if a view provider has been replaced (e.g. new race configuration)</summary>
     public const string ResultViewProviderProperty = "ResultViewProvider";
@@ -849,7 +1049,20 @@ namespace RaceHorologyLib
         UpdateNumberOfRuns((uint)_raceConfiguration.Runs);
 
         NotifyPropertyChanged();
+        _appDataModel.SyncTeamStandingFlagFromRaceConfig();
       }
+    }
+
+    // Called only during MDB opening. Do not reload the whole global configuration:
+    // doing so could change the existing number of runs and delete result data.
+    internal void SyncDsvTeamConfig(bool enabled)
+    {
+      _raceConfiguration.SetTeamStandingEnabled(1, enabled);
+      if (_raceConfigurationIsLocal) storeRaceConfig();
+      var config = _raceConfiguration.GetTeamRaceResultConfig(1);
+      var provider = config == null ? null : new TeamRaceResultViewProvider(config);
+      provider?.Init(this, _appDataModel);
+      SetTeamResultsViewProvider(provider);
     }
 
     public bool IsRaceConfigurationLocal
@@ -1284,17 +1497,17 @@ namespace RaceHorologyLib
     }
 
 
-    public TeamRaceResultViewProvider GetTeamResultsViewProvider()
+    public TeamRaceResultViewProvider GetTeamResultsViewProvider(int slot = 1)
     {
-      return _teamResultsProvider;
+      return _teamResultsProviders[slot - 1];
     }
-    public void SetTeamResultsViewProvider(TeamRaceResultViewProvider vp)
+    public void SetTeamResultsViewProvider(TeamRaceResultViewProvider vp, int slot = 1)
     {
-      if (_teamResultsProvider == vp)
+      if (_teamResultsProviders[slot - 1] == vp)
         return;
 
-      var oldVP = _teamResultsProvider;
-      _teamResultsProvider = vp;
+      var oldVP = _teamResultsProviders[slot - 1];
+      _teamResultsProviders[slot - 1] = vp;
       NotifyPropertyChanged(TeamResultsViewProviderProperty);
 
       // Observers switched to the new provider, the old one would keep on calculating otherwise

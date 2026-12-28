@@ -269,6 +269,7 @@ namespace RaceHorologyLib
 
     bool _displayDSVLogo = false;
     string _headline;
+    string _standingRule;
     Image _logo1;
     Image _logo2;
     Image _logoDSV;
@@ -276,7 +277,7 @@ namespace RaceHorologyLib
 
 
     // TODO_REFEREE: Split Referee Report
-    public ReportHeader(PdfDocument pdfDoc, Document doc, PDFHelper pdfHelper, Race race, string listName, Margins pageMargins, bool displayBanner = true, bool displayDSVLogo = false, string headline = "")
+    public ReportHeader(PdfDocument pdfDoc, Document doc, PDFHelper pdfHelper, Race race, string listName, Margins pageMargins, bool displayBanner = true, bool displayDSVLogo = false, string headline = "", string standingRule = null)
     {
       _pdfDoc = pdfDoc;
       _doc = doc;
@@ -286,6 +287,7 @@ namespace RaceHorologyLib
       _pageMargins = pageMargins;
       _displayDSVLogo = displayDSVLogo;
       _headline = headline;
+      _standingRule = standingRule;
       var pageSize = PageSize.A4; // Assumption
 
       _banner = displayBanner ? _pdfHelper.GetImage("Banner1") : null;
@@ -506,6 +508,11 @@ namespace RaceHorologyLib
             .SetFontSize(fontSizeNormal)
             .Add(new Paragraph(_race.DateResultList?.ToShortDateString() + "\n" + (_race.AdditionalProperties?.Location ?? ""))));
       }
+
+      if (!string.IsNullOrEmpty(_standingRule))
+        tableHeader.AddCell(new Cell(1, 3).SetBorder(Border.NO_BORDER)
+          .SetTextAlignment(TextAlignment.CENTER).SetFont(_pdfHelper.GetFont(RHFont.Normal))
+          .SetFontSize(fontSizeNormal).SetPadding(2).Add(new Paragraph(_standingRule)));
 
       return tableHeader
                 .SetTextAlignment(TextAlignment.CENTER)
@@ -1012,6 +1019,79 @@ namespace RaceHorologyLib
 
     public bool WithDiagram { get; set; } = true;
     public bool WithRaceHeader { get; set; } = true;
+    // null preserves the historical live-list behavior for callers outside Berichte und Drucken.
+    // An empty string explicitly means an ungrouped print list.
+    public string Grouping { get; set; }
+
+    protected ICollectionView groupedStartView(StartListViewProvider provider)
+    {
+      if (Grouping == null || Grouping == (provider.ActiveGrouping ?? "")) return provider.GetView();
+      var entries = provider.GetView().Cast<StartListEntry>().ToList();
+      // Keep the actual start sequence within every printed group, including reversed starts.
+      if (!string.IsNullOrEmpty(Grouping))
+        entries = entries.OrderBy(e => e, Comparer<StartListEntry>.Create((a, b) =>
+          ParticipantGroupComparer.Compare(Grouping, a.Participant, b.Participant))).ToList();
+      return makePrintView(entries);
+    }
+
+    protected ICollectionView groupedRunView(RaceRunResultViewProvider provider)
+    {
+      if (Grouping == null || Grouping == (provider.ActiveGrouping ?? "")) return provider.GetView();
+      var entries = provider.GetView().Cast<RunResultWithPosition>().Select(r =>
+      {
+        // Preserve the effective official time, including any applied penalty time.
+        var copy = new RunResultWithPosition(r.Participant);
+        copy.SetRunTime(r.Runtime);
+        copy.ResultCode = r.ResultCode;
+        copy.DisqualText = r.DisqualText;
+        return copy;
+      }).ToList();
+      var comparer = new RuntimeSorter();
+      comparer.SetGrouping(Grouping);
+      entries.Sort(comparer);
+      ViewProviderHelpers.updatePositions(entries, Grouping, r => { });
+      return makePrintView(entries);
+    }
+
+    protected ICollectionView groupedRaceView(RaceResultViewProvider provider)
+      => CreateGroupedRaceView(provider, Grouping);
+
+    internal static ICollectionView CreateGroupedRaceView(RaceResultViewProvider provider, string grouping)
+    {
+      if (grouping == null || grouping == (provider.ActiveGrouping ?? "")) return provider.GetView();
+      var entries = provider.GetView().Cast<RaceResultItem>().Select(r =>
+      {
+        var copy = new RaceResultItem(r.Participant) { TotalTime = r.TotalTime, ResultCode = r.ResultCode,
+          DisqualText = r.DisqualText, Points = r.Points };
+        foreach (var sub in r.SubResults)
+        {
+          if (sub.Value == null) continue;
+          var result = new RunResultWithPosition(r.Participant);
+          result.SetRunTime(sub.Value.Runtime);
+          result.ResultCode = sub.Value.RunResultCode;
+          result.Position = sub.Value.Position;
+          result.DiffToFirst = sub.Value.DiffToFirst;
+          result.DiffToFirstPercentage = sub.Value.DiffToFirstPercentage;
+          copy.SetRunResult(sub.Key, result);
+        }
+        return copy;
+      }).ToList();
+      var comparer = new TotalTimeSorter();
+      comparer.SetGrouping(grouping);
+      entries.Sort(comparer);
+      ViewProviderHelpers.updatePositions(entries, grouping, r => { });
+      return makePrintView(entries, grouping);
+    }
+
+    private ICollectionView makePrintView<T>(List<T> entries) => makePrintView(entries, Grouping);
+
+    private static ICollectionView makePrintView<T>(List<T> entries, string grouping)
+    {
+      var view = new System.Windows.Data.ListCollectionView(entries);
+      if (!string.IsNullOrEmpty(grouping))
+        view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(grouping));
+      return view;
+    }
 
     public PDFReport(Race race) : base(race)
     {
@@ -1426,7 +1506,7 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _raceRun.GetStartListProvider().GetView();
+      return groupedStartView(_raceRun.GetStartListProvider());
     }
 
 
@@ -1572,7 +1652,7 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _raceRun.GetStartListProvider().GetView();
+      return groupedStartView(_raceRun.GetStartListProvider());
     }
 
 
@@ -2281,7 +2361,7 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _raceRun.GetResultViewProvider().GetView();
+      return groupedRunView((RaceRunResultViewProvider)_raceRun.GetResultViewProvider());
     }
 
     protected override float[] getTableColumnsWidths()
@@ -2501,7 +2581,7 @@ namespace RaceHorologyLib
 
     protected override ICollectionView getView()
     {
-      return _race.GetResultViewProvider().GetView();
+      return groupedRaceView(_race.GetResultViewProvider());
     }
 
 
@@ -2802,7 +2882,13 @@ namespace RaceHorologyLib
       //else
       {
         MemoryStream imgStream = new MemoryStream();
-        fileHelper.RenderToImage(imgStream, _race.GetResultViewProvider());
+        var provider = _race.GetResultViewProvider();
+        // Preserve the established chart path when no independent grouping is requested.
+        // An explicitly ungrouped report still needs the new overall chart.
+        if (Grouping == null || (!string.IsNullOrEmpty(Grouping) && Grouping == provider.ActiveGrouping))
+          fileHelper.RenderToImage(imgStream, provider);
+        else
+          fileHelper.RenderToImage(imgStream, getView());
 
         // Create an iText Image
         var imgData = new Image(ImageDataFactory.Create(imgStream.ToArray()));
@@ -3503,259 +3589,415 @@ namespace RaceHorologyLib
 
   public class TeamRaceResultReport : ResultReport
   {
-
-    public TeamRaceResultReport(Race race) : base(race)
+    private readonly int _slot;
+    public TeamRaceResultReport(Race race, int slot = 1) : base(race) { _slot = slot; }
+    public bool PrintNonConsideredTeamParticipants { get; set; } = true;
+    public RaceRun SelectedRun { get; set; }
+    public Race Race => _race;
+    private TeamRaceResultViewProvider _reportProvider;
+    public override void Generate(Stream stream, DateTime? creationDateTime = null)
     {
-      _printNonConsideredTeamParticipants = false;
+      if (SelectedRun == null && Grouping == null) { base.Generate(stream, creationDateTime); return; }
+      var cfg = Config;
+      if (cfg == null) { base.Generate(stream, creationDateTime); return; }
+      if (SelectedRun != null && cfg.Modus == PointOrTime.PlacementPointsPerRun)
+      { cfg = cfg.Copy(); cfg.Modus = PointOrTime.PlacementPoints; }
+      using (var provider = new TeamRaceResultViewProvider(cfg, _slot))
+      {
+        if (SelectedRun != null) provider.InitRunSnapshot(_race, SelectedRun);
+        else provider.Init(_race, _race.GetDataModel());
+        provider.ChangeGrouping(Grouping ?? "");
+        _reportProvider = provider;
+        try { base.Generate(stream, creationDateTime); }
+        finally { _reportProvider = null; }
+      }
     }
+    private TeamRaceResultConfig Config => _race.RaceConfiguration.GetTeamRaceResultConfig(_slot);
+    private bool TimeMode => Config == null || Config.IsTimeMode;
+    private bool DeficitMode => Config?.Modus == PointOrTime.Deficit;
+    private bool ShowPenalty => Config?.HasPossiblePenalty == true && (TimeMode || ModernPoints);
+    private int RunCount => SelectedRun != null ? 1 : Math.Max(1, _race.GetMaxRun());
+    private string runColumn(int run) => RunCount == 1 ? "Laufzeit" : "Lauf " + run;
+    private string timeTotalColumn => DeficitMode ? "Zeit ges." : "Gesamt";
+    private string scoreColumn => DeficitMode ? "Rückstand" : TimeMode ? (RunCount == 1 ? "Laufzeit" : "Gesamt") : RunPlacement && !ShowPenalty ? "Gesamt" : "Punkte";
+    private string finalColumn => ShowPenalty ? "Gesamt" : scoreColumn;
+    private bool RunPlacement => SelectedRun == null && Config?.Modus == PointOrTime.PlacementPointsPerRun;
+    private bool ModernPoints => Config?.Modus == PointOrTime.RacePoints || Config?.IsPlacementPoints == true;
+    private string runPointsColumn(int run) => "Pkt. L" + run;
 
-    private bool _printNonConsideredTeamParticipants;
-    public bool PrintNonConsideredTeamParticipants
-    {
-      get { return _printNonConsideredTeamParticipants; }
-      set { _printNonConsideredTeamParticipants = value; }
-    }
-
-
-    protected override string getReportName()
-    {
-      return string.Format("Mannschaftswertung");
-    }
-
-    protected override string getTitle()
-    {
-      return string.Format("MANNSCHAFTSWERTUNG");
-    }
-
+    protected override string getReportName() => _slot == 1 ? "Mannschaftswertung" : "Mannschaftswertung_" + _slot;
+    protected override string getTitle() =>
+      (Config == null ? "Mannschaftswertung" : _race.RaceConfiguration.GetTeamStandingLabel(_slot)).ToUpper(global::System.Globalization.CultureInfo.CurrentCulture)
+        + (SelectedRun != null ? $" {SelectedRun.Run}. Durchgang" : "");
+    protected override ReportHeader createHeader()
+      => new ReportHeader(_pdfDocument, _document, _pdfHelper, _race, getTitle(), _pageMargins, standingRule: ruleText());
 
     protected override ICollectionView getView()
     {
-      // No team scoring configured => no provider
-      return _race.GetTeamResultsViewProvider()?.GetView();
+      return (_reportProvider ?? _race.GetTeamResultsViewProvider(_slot))?.GetView()
+        ?? new System.Windows.Data.ListCollectionView(new List<TeamResultViewItem>());
     }
 
+    // One column schema for headers, team rows, member rows, and all colspans.
+    private List<string> columns()
+    {
+      var cols = new List<string> { "Rang", "Stnr" };
+      if (_race.IsFieldActive("Code")) cols.Add("Code");
+      cols.Add("Teilnehmer");
+      if (_race.IsFieldActive("Year")) cols.Add("JG");
+      if (_race.IsFieldActive("Nation")) cols.Add("VB");
+      if (_race.IsFieldActive("Club")) cols.Add("Verein");
+      if (Config != null && (DeficitMode || Config.IsPlacementPoints || Config.Modus == PointOrTime.RacePoints) && Config.ReferenceScope != TeamReferenceScope.Overall)
+        cols.Add(Config.ReferenceScopeLabel);
+      if (TimeMode)
+      {
+        for (int run = 1; run <= RunCount; run++) cols.Add(runColumn(run));
+        if (DeficitMode)
+        {
+          if (RunCount > 1) cols.Add(timeTotalColumn);
+          cols.Add("Rückstand");
+        }
+        else if (ShowPenalty && RunCount > 1) cols.Add("Summe");
+        if (ShowPenalty) cols.Add("Strafe");
+        if (ShowPenalty || (!DeficitMode && RunCount > 1)) cols.Add("Gesamt");
+        cols.Add("Diff [s]");
+        if (_race.IsFieldActive("Percentage")) cols.Add("Diff [%]");
+      }
+      else
+      {
+        if (RunPlacement)
+          for (int run = 1; run <= RunCount; run++) cols.Add(runPointsColumn(run));
+        cols.Add(scoreColumn);
+        if (ShowPenalty) { cols.Add("Strafe"); cols.Add("Gesamt"); }
+      }
+      return cols;
+    }
+
+    private static bool rightAligned(string col)
+      => col == "Rang" || col == "Stnr" || col == "JG" || col == "Laufzeit" || col.StartsWith("Lauf ")
+        || col == "Zeit ges." || col == "Summe" || col == "Rückstand"
+        || col == "Strafe" || col == "Gesamt" || col == "Diff [s]" || col == "Diff [%]" || col == "Punkte" || col.StartsWith("Pkt. L");
+
+    private string referenceText(RaceParticipant participant)
+      => Config?.ReferenceScope == TeamReferenceScope.Class ? participant.Class?.Name
+        : Config?.ReferenceScope == TeamReferenceScope.Group ? participant.Group?.Name
+        : Config?.ReferenceScope == TeamReferenceScope.Category ? participant.Sex?.Name.ToString()
+        : Config?.ReferenceScope == TeamReferenceScope.TeamGroup ? _race.GetDataModel().GetTeamAssignment(participant.Participant, _slot)?.Group?.Name ?? "Ohne Angabe" : "";
+
+    // Measure real column content in points; give text columns the remaining space.
+    // Avoid the previous excess padding and blanket 7pt font for optional fields.
+    private float[] _columnWidths;
+    protected override void determineTableFontAndSize()
+    {
+      base.determineTableFontAndSize();
+      _tableFontSize = 9;
+      _tableFontSizeHeader = 9;
+      _columnWidths = null;
+    }
 
     protected override float[] getTableColumnsWidths()
     {
-      float[] columns = new float[5 + _nOptFields];
-      for (int i = 0; i < columns.Length; i++)
-        columns[i] = 1F;
+      if (_columnWidths != null) return _columnWidths;
+      var cols = columns();
+      var teams = getView().SourceCollection.OfType<TeamResultViewItem>().ToList();
+      var members = teams.SelectMany(t => t.RaceResults.OfType<TeamParticipantItem>()).ToList();
+      float available = PageSize.A4.GetWidth() - _pageMargins.Left - _pageMargins.Right;
+      float width(string text, PdfFont font) => font.GetWidth(text ?? "", _tableFontSize) + 4;
+      bool flexible(string c) => c == "Teilnehmer" || c == "Verein" || c == "Klasse" || c == "Gruppe" || c == "Kategorie" || c == "Mannschaftsgruppe";
+      float preferred(string c)
+      {
+        float head = width(c, _tableFontHeader);
+        if (c == "Teilnehmer") return Math.Max(head, Math.Max(teams.Select(t => width(t.Name, _tableFontHeader)).DefaultIfEmpty(0).Max(),
+          members.Select(m => width(m.Fullname, _tableFont)).DefaultIfEmpty(0).Max()));
+        if (c == "Verein") return Math.Max(head, members.Select(m => width(m.Participant.Club, _tableFont)).DefaultIfEmpty(0).Max());
+        if (c == "Klasse" || c == "Gruppe" || c == "Kategorie" || c == "Mannschaftsgruppe") return Math.Max(head, members.Select(m => width(referenceText(m.Participant), _tableFont)).DefaultIfEmpty(0).Max());
+        if (c == "Code") return Math.Max(head, members.Select(m => width(m.Participant.Participant.CodeOrSvId, _tableFont)).DefaultIfEmpty(0).Max());
+        if (c == "VB") return Math.Max(Math.Max(head, width("WWW", _tableFontOblique) + 1),
+          members.Select(m => Math.Max(width(m.Participant.Nation, _tableFont), width(m.Participant.Nation, _tableFontOblique)) + 1).DefaultIfEmpty(0).Max());
+        if (c == "Rang" || c == "Stnr" || c == "JG") return Math.Max(head, width("9999", _tableFont));
+        if (c == "Diff [%]") return Math.Max(head, width("999,99", _tableFont));
+        if (RunPlacement && c.StartsWith("Pkt. L"))
+        {
+          int run = int.Parse(c.Substring(6));
+          return Math.Max(head, Math.Max(teams.Select(t => width(t.RunPointCells.ElementAtOrDefault(run), _tableFontHeader)).DefaultIfEmpty(0).Max(),
+            members.Select(m => width(m.RunPointCells.ElementAtOrDefault(run), _tableFontOblique)).DefaultIfEmpty(0).Max()));
+        }
+        if (c == "Punkte" || (!TimeMode && (c == "Strafe" || c == "Gesamt"))) return Math.Max(head, width("(9999,99)", _tableFontOblique));
+        return Math.Max(head, width("(99:59,99)", _tableFontOblique));
+      }
+      float[] sizes;
+      while (true)
+      {
+        sizes = cols.Select(preferred).ToArray();
+        float minimum = cols.Select((c, i) => flexible(c) ? Math.Min(sizes[i], c == "Teilnehmer" ? 100f : 55f) : sizes[i]).Sum();
+        if (minimum <= available || _tableFontSize <= 7.5f) break;
+        _tableFontSize -= 0.5f;
+        _tableFontSizeHeader = _tableFontSize;
+      }
+      float fixedWidth = cols.Select((c, i) => flexible(c) ? 0f : sizes[i]).Sum();
+      float flexibleWidth = cols.Select((c, i) => flexible(c) ? sizes[i] : 0f).Sum();
+      float minimumFlexible = Math.Min(available * 0.5f, cols.Select((c, i) => flexible(c)
+        ? Math.Min(sizes[i], c == "Teilnehmer" ? 100f : 45f) : 0f).Sum());
+      if (fixedWidth > available - minimumFlexible)
+      {
+        // Preserve the federation abbreviation width even in a crowded report.
+        int vb = cols.IndexOf("VB");
+        float protectedWidth = vb < 0 ? 0 : sizes[vb];
+        float target = Math.Max(protectedWidth + 1, available - minimumFlexible);
+        float factor = Math.Min(1, (target - protectedWidth) / Math.Max(1, fixedWidth - protectedWidth));
+        for (int i = 0; i < sizes.Length; i++)
+          if (!flexible(cols[i]) && i != vb) sizes[i] *= factor;
+        fixedWidth = cols.Select((c, i) => flexible(c) ? 0f : sizes[i]).Sum();
+      }
+      float remaining = Math.Max(1, available - fixedWidth);
+      if (flexibleWidth > 0)
+      {
+        for (int i = 0; i < sizes.Length; i++)
+          if (flexible(cols[i])) sizes[i] = sizes[i] / flexibleWidth * remaining;
+      }
+      _columnWidths = sizes;
+      return sizes;
+    }
 
-      return columns;
+    private string ruleText()
+    {
+      var c = Config;
+      if (c == null) return "Mannschaftswertung nicht aktiviert.";
+      string size = c.Minimum == c.Maximum ? c.Maximum.ToString() : $"{c.Minimum}–{c.Maximum}";
+      if (!TimeMode && !ModernPoints) return $"Mannschaftswertung nach: Punkte (Altregel) · Läufer/Mannschaft: {size}";
+      string gender = c.GenderMode == TeamGenderMode.Women ? "nur W" : c.GenderMode == TeamGenderMode.Men ? "nur M"
+        : c.GenderMinimum > 0 ? $"je mind. {c.GenderMinimum} W/M" : "beliebig";
+      string failure = c.GenderMinimum == 0 ? "" : c.EffectiveQuotaFailure == TeamQuotaFailure.FixedPenalty
+        ? (TimeMode ? $", bei Fehlquote +{c.Penalty_TimeInSeconds:0.##} s" : $", bei Fehlquote {c.Penalty_Points:0.##} Strafpkt.")
+        : c.EffectiveQuotaFailure == TeamQuotaFailure.NoRanking ? ", bei Fehlquote ohne Wertung" : ", Quote bevorzugt";
+      string tie = c.TieBreak == TeamTieBreak.BestIndividual ? "bestes Einzelergebnis"
+        : c.TieBreak == TeamTieBreak.BestWomanThenMan ? "beste W-, dann M-Wertung" : "gleicher Rang";
+      string countRule = c.Minimum == c.Maximum ? "" : " (mehr zuerst)";
+      string mode = DeficitMode ? $"Rückstand ({c.ReferenceScopeLabel})" : TimeMode ? "Zeit"
+        : RunPlacement ? $"Platzierungspunkte je Lauf ({c.ReferenceScopeLabel}; Auswahl {(c.RunSelection == TeamRunSelection.PerRun ? "je Lauf" : "nach Summe")}; Ausfall 0 Pkt.)"
+        : c.HigherPointsWin ? $"Platzierungspunkte {(SelectedRun != null ? "Lauf " + SelectedRun.Run : "gesamt")} ({c.ReferenceScopeLabel})" : $"Rennpunkte ({c.ReferenceScopeLabel}; F: {_race.RaceConfiguration.ValueF:0.##})";
+      return $"Mannschaftswertung nach: {mode} · Läufer/Mannschaft: {size}{countRule} · Zusammensetzung: {gender}{failure} · Gleichstand: {tie}";
     }
 
     protected override void addHeaderToTable(Table table)
     {
-      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
-        .ConfigureHeaderCell()
-        .Add(createHeaderCellParagraphForTable("Rang")));
-      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
-        .ConfigureHeaderCell()
-        .Add(createHeaderCellParagraphForTable("Stnr")));
-      if (_race.IsFieldActive("Code"))
-        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
-          .ConfigureHeaderCell()
-          .Add(createHeaderCellParagraphForTable("Code")));
-      table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
-        .ConfigureHeaderCell()
-        .Add(createHeaderCellParagraphForTable("Teilnehmer")));
-      if (_race.IsFieldActive("Year"))
-        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
-          .ConfigureHeaderCell()
-          .Add(createHeaderCellParagraphForTable("JG")));
-      if (_race.IsFieldActive("Nation"))
-        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
-          .ConfigureHeaderCell()
-          .Add(createHeaderCellParagraphForTable("VB")));
-      if (_race.IsFieldActive("Club"))
-        table.AddHeaderCell(createCellForTable(TextAlignment.LEFT)
-          .ConfigureHeaderCell()
-          .Add(createHeaderCellParagraphForTable("Verein")));
-
-      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
-        .ConfigureHeaderCell()
-        .Add(createHeaderCellParagraphForTable("Laufzeit")));
-      table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
-        .ConfigureHeaderCell()
-        .Add(createHeaderCellParagraphForTable("Diff [s]")));
-      if (_race.IsFieldActive("Percentage"))
-        table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
-          .ConfigureHeaderCell()
-          .Add(createHeaderCellParagraphForTable("Diff [%]")));
-
-      if (_race.IsFieldActive("Points"))
-        table.AddHeaderCell(createCellForTable(TextAlignment.RIGHT)
-          .ConfigureHeaderCell()
-          .Add(createHeaderCellParagraphForTable("Punkte")));
+      foreach (var column in columns())
+        table.AddHeaderCell(createCellForTable(rightAligned(column) ? TextAlignment.RIGHT : TextAlignment.LEFT)
+          .SetPaddingLeft(2).SetPaddingRight(2).ConfigureHeaderCell().Add(createHeaderCellParagraphForTable(column)));
     }
 
-
-    protected override void addLineToTable(Table table, string group)
+    private void addFullRow(Table table, string text, RHFont font)
     {
-      table.AddCell(new Cell(1, 2)
-        .SetBorder(Border.NO_BORDER)
-        .SetBorderTop(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThin))
-        .SetBorderBottom(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThin))
-        //.SetBackgroundColor(PDFHelper.ColorRHBG2)
-        );
-
-      table.AddCell(new Cell(1, 3 + _nOptFields)
-        .SetBorder(Border.NO_BORDER)
-        .SetBorderTop(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThin))
-        .SetBorderBottom(new SolidBorder(PDFHelper.ColorRHFG1, PDFHelper.SolidBorderThin))
-        //.SetBackgroundColor(PDFHelper.ColorRHBG2)
-        .Add(new Paragraph(group)
-          .SetPaddingTop(6)
-          .SetFont(_pdfHelper.GetFont(RHFont.Bold)).SetFontSize(10)));
+      table.AddCell(createCellForTable(columns().Count)
+        .Add(createCellParagraphForTable(text, font)).SetPaddingTop(3).SetPaddingBottom(2));
     }
 
-    protected override void addCommentLineToTable(Table table, string comment)
+    protected override void addLineToTable(Table table, string group) => addFullRow(table, group, RHFont.Bold);
+    protected override void addCommentLineToTable(Table table, string comment) => addFullRow(table, comment, RHFont.Oblique);
+    protected override void addSubHeaderToTable(Table table, string group) => addFullRow(table, group, RHFont.Bold);
+    protected override void addLineToTable(Table table, RunResultWithPosition rrwp, string notes, int i = 0)
+      => throw new NotImplementedException();
+
+    private void addRow(Table table, Dictionary<string, string> values, RHFont font, Color background)
     {
-      table.AddCell(new Cell(1, 2)
-        .SetBorder(Border.NO_BORDER)
-        );
-
-      table.AddCell(new Cell(1, 3 + _nOptFields)
-        .SetBorder(Border.NO_BORDER)
-        .Add(new Paragraph(comment)
-          .SetFont(_pdfHelper.GetFont(RHFont.Oblique)).SetFontSize(10)));
+      foreach (var column in columns())
+      {
+        values.TryGetValue(column, out string value);
+        table.AddCell(createCellForTable(rightAligned(column) ? TextAlignment.RIGHT : TextAlignment.LEFT)
+          .SetPaddingLeft(2).SetPaddingRight(2).SetBackgroundColor(background).Add(createCellParagraphForTable(value ?? "", font)));
+      }
     }
 
-    protected override void addSubHeaderToTable(Table table, string group)
+    private string scoreText(double points) => ModernPoints
+      ? (points >= 0 && !double.IsInfinity(points) ? points.ToString("0.00") : "–")
+      : formatPoints(points);
+
+    private const string PendingResult = "–";
+
+    private string memberTime(TeamParticipantItem item)
     {
-      table.AddCell(new Cell(1, 2)
-        .SetBorder(Border.NO_BORDER)
-        );
-
-      table.AddCell(new Cell(1, 3 + _nOptFields)
-        .SetBorder(Border.NO_BORDER)
-        .Add(new Paragraph(group)
-          .SetPaddingTop(12)
-          .SetFont(_pdfHelper.GetFont(RHFont.Bold)).SetFontSize(10)));
+      if (item.ResultCode == RunResult.EResultCode.NotSet) return PendingResult;
+      if (item.ResultCode != RunResult.EResultCode.Normal) return item.ResultCode.Format();
+      return item.Runtime.HasValue ? item.Runtime.ToRaceTimeString() : PendingResult;
     }
 
+    private static string scoredText(string value, TeamParticipantItem item)
+      => !item.Consider && !string.IsNullOrWhiteSpace(value) && value != PendingResult && item.ResultCode == RunResult.EResultCode.Normal ? "(" + value + ")" : value;
+
+    private string runTime(TeamParticipantItem item, int run)
+    {
+      var sub = item.Original.SubResults[(uint)run];
+      if (sub == null || sub.RunResultCode == RunResult.EResultCode.NotSet ||
+          (sub.RunResultCode == RunResult.EResultCode.Normal && !sub.Runtime.HasValue)) return PendingResult;
+      return sub.RunResultCode == RunResult.EResultCode.Normal
+        ? (!item.Consider && sub.Runtime.HasValue ? "(" + sub.Runtime.ToRaceTimeString() + ")" : sub.Runtime.ToRaceTimeString()) : sub.RunResultCode.Format();
+    }
+
+    private void addMember(Table table, TeamParticipantItem item, int index)
+    {
+      var p = item.Participant;
+      string name = item.Fullname;
+      if (!string.IsNullOrWhiteSpace(item.DisqualText)) name += " – " + item.DisqualText;
+      var values = new Dictionary<string, string>
+      {
+        ["Stnr"] = formatStartNumber(p.StartNumber), ["Code"] = p.Participant.CodeOrSvId,
+        ["Teilnehmer"] = name, ["JG"] = p.Year == 0 ? "" : p.Year.ToString(),
+        ["VB"] = p.Nation, ["Verein"] = p.Club
+      };
+      if (Config != null && Config.ReferenceScope != TeamReferenceScope.Overall)
+        values[Config.ReferenceScopeLabel] = referenceText(p);
+      if (TimeMode)
+      {
+        for (int run = 1; run <= RunCount; run++)
+          values[runColumn(run)] = RunCount == 1 ? scoredText(memberTime(item), item) : runTime(item, run);
+        if (RunCount > 1 && (DeficitMode || !ShowPenalty)) values[timeTotalColumn] = scoredText(memberTime(item), item);
+        if (ShowPenalty && !DeficitMode && RunCount > 1)
+          values["Summe"] = scoredText(memberTime(item), item);
+        if (DeficitMode) values["Rückstand"] = item.AssignedDeficit.HasValue
+          ? scoredText(item.AssignedDeficit.ToRaceTimeString(), item) : "–";
+        // Only team rows show the final score when a penalty is possible.
+        if (ShowPenalty && DeficitMode) values["Gesamt"] = "";
+      }
+      else if (RunPlacement)
+      {
+        for (int run = 1; run <= RunCount; run++) values[runPointsColumn(run)] = item.RunPointCells.ElementAtOrDefault(run) ?? PendingResult;
+        string total = scoreText(item.Points);
+        values[scoreColumn] = !item.Consider && item.Points >= 0 ? "(" + total + ")" : total;
+      }
+      else values["Punkte"] = item.ResultCode == RunResult.EResultCode.Normal && item.Runtime.HasValue
+        ? scoredText(scoreText(item.Points), item) : memberTime(item);
+      addRow(table, values, item.Consider ? RHFont.Normal : RHFont.Oblique,
+        index % 2 == 1 ? PDFHelper.ColorRHBG1 : ColorConstants.WHITE);
+    }
+
+    private int _teamRowsAdded;
+    private Table createTeamBlock()
+      => new Table(UnitValue.CreatePercentArray(getTableColumnsWidths()))
+        .SetWidth(UnitValue.CreatePercentValue(100)).SetFixedLayout().SetKeepTogether(true)
+        .SetMargin(0).SetPadding(0).SetBorder(Border.NO_BORDER);
+
+    private void appendTeamBlock(Table table, Table block)
+    {
+      table.AddCell(new Cell(1, columns().Count).SetBorder(Border.NO_BORDER)
+        .SetPadding(0).SetKeepTogether(true).Add(block));
+      _teamRowsAdded++;
+    }
 
     protected override bool addLineToTable(Table table, object data, int i = 0)
     {
-      var team = data as TeamResultViewItem;
-      if (team != null)
-        return addTeamToTable(table, team, i);
-      return false;
-    }
-
-
-    protected bool addTeamParticipantToTable(Table table, ITeamResultViewResultsItem item, int i = 0)
-    {
-      if (item.ResultCode == RunResult.EResultCode.NotSet)
-        return false;
-
-      Color bgColor = ColorConstants.WHITE;
-      if (i % 2 == 1)
-        bgColor = PDFHelper.ColorRHBG1;
-
-      var font = item.Consider ? RHFont.Normal : RHFont.Oblique;
-
-      // Position
-      table.AddCell(createCellForTable().SetBackgroundColor(bgColor));
-      // Startnumber
-      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(
-          createCellParagraphForTable(item.Original?.Participant != null ? string.Format("{0}", item.Original?.Participant.StartNumber) : "", font)));
-      // Code
-      if (_race.IsFieldActive("Code"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(
-          item.Original?.Participant != null ? item.Original.Participant.Participant.CodeOrSvId : "", font)));
-      // Name
-      table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(item.Fullname, font)));
-      // Year
-      if (_race.IsFieldActive("Year"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(
-          item.Original?.Participant != null ? string.Format("{0}", item.Original.Participant.Year) : "", font)));
-      // VB
-      if (_race.IsFieldActive("Nation"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(
-          item.Original?.Participant != null ? item.Original.Participant.Participant.Nation : "", font)));
-      // Club
-      if (_race.IsFieldActive("Club"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createCellParagraphForTable(
-          item.Original?.Participant != null ? item.Original.Participant.Club : "", font)));
-
-      // Runtime
-      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createCellParagraphForTable(item.Runtime != null ? string.Format(item.Consider ? "{0}" : "({0})", item.Runtime.ToRaceTimeString()) : "", font)));
-      // Diff
-      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor));
-      // Points
-      if (_race.IsFieldActive("Points"))
-        table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createCellParagraphForTable(string.Format(item.Consider ? "{0}" : "({0})", formatPoints(item.Points)), font)));
-
-      return true;
-    }
-
-    protected bool addTeamToTable(Table table, TeamResultViewItem item, int i = 0)
-    {
-      if (item.ResultCode == RunResult.EResultCode.NotSet)
-        return false;
-
-      Color bgColor = ColorConstants.WHITE;
-
-      // Position
-      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createHeaderCellParagraphForTable((string)_positionConverter.Convert(item.Position, typeof(string), null, null))));
-      // Startnumber
-      table.AddCell(createCellForTable().SetBackgroundColor(bgColor));
-      // Code
-      if (_race.IsFieldActive("Code"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor));
-      // Name
-      table.AddCell(createCellForTable().SetBackgroundColor(bgColor).Add(createHeaderCellParagraphForTable(item.Name)));
-      // Year
-      if (_race.IsFieldActive("Year"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor));
-      // VB
-      if (_race.IsFieldActive("Nation"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor));
-      // Club
-      if (_race.IsFieldActive("Club"))
-        table.AddCell(createCellForTable().SetBackgroundColor(bgColor));
-
-      // Runtime
-      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createHeaderCellParagraphForTable(string.Format("{0}", item.TotalTime.ToRaceTimeString()))));
-      // Diff
-      table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createHeaderCellParagraphForTable(string.Format("{0}", item.DiffToFirst.ToRaceTimeString()))));
-      // Points
-      if (_race.IsFieldActive("Points"))
-        table.AddCell(createCellForTable(TextAlignment.RIGHT).SetBackgroundColor(bgColor).Add(createHeaderCellParagraphForTable(formatPoints(item.Points))));
-
-      // Add team members
-      var j = 0;
-      foreach (var teamParticipant in item.RaceResults)
+      _teamRowsAdded = 0;
+      if (!(data is TeamResultViewItem team)) return false;
+      var block = createTeamBlock();
+      var values = new Dictionary<string, string>
       {
-        if (_printNonConsideredTeamParticipants || teamParticipant.Consider)
-          addTeamParticipantToTable(table, teamParticipant, j++);
+        ["Rang"] = team.Position == 0 ? "" : team.Position.ToString(),
+        ["Teilnehmer"] = team.Name
+      };
+      if (TimeMode)
+      {
+        if (team.TotalTime.HasValue)
+        {
+          var selected = team.RaceResults.OfType<TeamParticipantItem>().Where(m => m.Consider).ToList();
+          for (int run = 1; run <= RunCount; run++)
+          {
+            if (RunCount == 1)
+              values[runColumn(run)] = ((TimeSpan?)TimeSpan.FromTicks(selected.Sum(m => m.Runtime.Value.Ticks))).ToRaceTimeString();
+            else
+            {
+              var times = selected.Select(m => m.Original.SubResults[(uint)run]).ToList();
+              if (times.All(v => v != null && v.RunResultCode == RunResult.EResultCode.Normal && v.Runtime.HasValue))
+                values[runColumn(run)] = ((TimeSpan?)TimeSpan.FromTicks(times.Sum(v => v.Runtime.Value.Ticks))).ToRaceTimeString();
+            }
+          }
+          if (DeficitMode && RunCount > 1)
+            values[timeTotalColumn] = ((TimeSpan?)TimeSpan.FromTicks(selected.Sum(m => m.Runtime.Value.Ticks))).ToRaceTimeString();
+          string raw = ((TimeSpan?)(team.TotalTime.Value - team.PenaltyTime)).ToRaceTimeString();
+          if (DeficitMode) values["Rückstand"] = raw;
+          else if (ShowPenalty && RunCount > 1) values["Summe"] = raw;
+          if (ShowPenalty) values["Strafe"] = ((TimeSpan?)team.PenaltyTime).ToRaceTimeString();
+          if (ShowPenalty || (!DeficitMode && RunCount > 1)) values["Gesamt"] = team.TotalTime.ToRaceTimeString();
+          values["Diff [s]"] = team.DiffToFirst.ToRaceTimeString();
+          if (team.HasDefinedPercentage) values["Diff [%]"] = team.DiffToFirstPercentage.ToString("0.00");
+        }
+        else values[finalColumn] = team.ResultCode == RunResult.EResultCode.NotSet ? "vorl." : "n. gew.";
       }
-
+      else if (ModernPoints)
+      {
+        if (RunPlacement)
+          for (int run = 1; run <= RunCount; run++) values[runPointsColumn(run)] = team.RunPointCells.ElementAtOrDefault(run) ?? PendingResult;
+        if (team.ResultCode == RunResult.EResultCode.Normal)
+        {
+          values[scoreColumn] = scoreText(ShowPenalty ? team.RawPoints : team.Points);
+          if (ShowPenalty)
+          {
+            values["Strafe"] = (team.PenaltyPoints == 0 ? "" : Config.HigherPointsWin ? "-" : "+") + scoreText(team.PenaltyPoints);
+            values["Gesamt"] = scoreText(team.Points);
+          }
+        }
+        else values[finalColumn] = team.ResultCode == RunResult.EResultCode.NotSet ? "vorl." : "n. gew.";
+      }
+      else values["Punkte"] = scoreText(team.Points);
+      addRow(block, values, RHFont.Bold, ColorConstants.WHITE);
+      if ((TimeMode && !team.TotalTime.HasValue) || (ModernPoints && team.ResultCode != RunResult.EResultCode.Normal))
+        addFullRow(block, (string.IsNullOrEmpty(team.StandingStatus) ? "Nicht gewertet" : team.StandingStatus)
+          + (string.IsNullOrWhiteSpace(team.DisqualText) ? "" : ": " + team.DisqualText), RHFont.Oblique);
+      var printed = team.RaceResults.OfType<TeamParticipantItem>()
+        .Where(member => PrintNonConsideredTeamParticipants || member.Consider).ToList();
+      // Keep short teams together; for larger teams keep the title and first two
+      // visible participants together, then permit a break between subsequent rows.
+      int firstBlockCount = printed.Count <= 3 ? printed.Count : 2;
+      for (int index = 0; index < firstBlockCount; index++)
+        addMember(block, printed[index], index);
+      appendTeamBlock(table, block);
+      for (int index = firstBlockCount; index < printed.Count; index++)
+      {
+        var memberBlock = createTeamBlock();
+        addMember(memberBlock, printed[index], index);
+        appendTeamBlock(table, memberBlock);
+      }
       return true;
     }
-
-
-    protected override void addLineToTable(Table table, RunResultWithPosition rrwp, string notes, int i = 0)
-    {
-      throw new NotImplementedException();
-    }
-
 
     protected override Table getResultsTable(List<int> breaks)
     {
-      Table table = base.getResultsTable(breaks);
-      if (_race.GetTeamResultsViewProvider() == null)
+      calcNumOptFields(TimeMode ? new[] { "Points" } : new[] { "Points", "Percentage" });
+      determineTableFontAndSize();
+      var table = new Table(UnitValue.CreatePercentArray(getTableColumnsWidths()))
+        .SetWidth(UnitValue.CreatePercentValue(100)).SetFixedLayout().SetBorder(Border.NO_BORDER)
+        .SetPaddingBottom(0).SetMarginBottom(0);
+      addHeaderToTable(table);
+      if ((_reportProvider ?? _race.GetTeamResultsViewProvider(_slot)) == null)
+      {
         addCommentLineToTable(table, "Keine Mannschaftswertung konfiguriert");
+        return table;
+      }
+      var view = getView();
+      int row = -1;
+      if (view.Groups != null)
+      {
+        foreach (System.Windows.Data.CollectionViewGroup group in view.Groups)
+        {
+          addLineToTable(table, group.GetName());
+          row++;
+          int count = 0;
+          foreach (var item in group.Items)
+            if (addLineToTable(table, item, count)) { count++; row += _teamRowsAdded; }
+          if (count == 0) { addCommentLineToTable(table, "Keine Mannschaften"); row++; }
+          breaks.Add(row);
+        }
+      }
+      else
+      {
+        int count = 0;
+        foreach (var item in view.SourceCollection)
+          if (addLineToTable(table, item, count)) { count++; row += _teamRowsAdded; }
+        if (count == 0) { addCommentLineToTable(table, "Keine Mannschaften"); row++; }
+        breaks.Add(row);
+      }
       return table;
     }
-
-
-    protected override void addContent(PdfDocument pdf, Document document)
-    {
-      base.addContent(pdf, document);
-    }
   }
+
   class SplitTableAtSpecificRowRenderer : TableRenderer
   {
     private readonly List<int> breakPoints;

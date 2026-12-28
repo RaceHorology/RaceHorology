@@ -48,6 +48,42 @@ namespace RaceHorologyLibTest
   [TestClass]
   public class ImportTest
   {
+    [TestMethod]
+    [DeploymentItem(@"TestDataBases\TestDB_Empty.mdb")]
+    public void TeamMapping_ThreeIndependentColumnsAndSelectiveUpdate()
+    {
+      var path = TestUtilities.CreateWorkingFileFrom(testContextInstance.TestDeploymentDir, @"TestDB_Empty.mdb");
+      var db = new Database();
+      db.Connect(path);
+      var model = new AppDataModel(db);
+      try
+      {
+        var input = new System.Data.DataTable();
+        foreach (var name in new[] { "Name", "Vorname", "Jahrgang", "Mannschaft 1", "Mannschaft 2", "Mannschaft 3" }) input.Columns.Add(name);
+        var row = input.Rows.Add("Testname", "Testvorname", "2010", "Club", "Verband", "Familie Testname");
+        var map = new RaceMapping(new System.Collections.Generic.List<string> { "Name", "Vorname", "Jahrgang", "Mannschaft 1", "Mannschaft 2", "Mannschaft 3" });
+        Assert.AreEqual("Mannschaft 1", map.MappedField("Team"));
+        Assert.AreEqual("Mannschaft 2", map.MappedField("Team2"));
+        Assert.AreEqual("Mannschaft 3", map.MappedField("Team3"));
+        var importer = new ParticipantImport(model.GetParticipants(), map, model.GetParticipantCategories(), teams: model.GetTeams(), dataModel: model);
+        var participant = importer.ImportRow(row);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(participant.Id));
+        Assert.AreEqual("Club", participant.Team.Name);
+        Assert.AreEqual("Verband", model.GetTeamAssignment(participant, 2).Name);
+        Assert.AreEqual("Familie Testname", model.GetTeamAssignment(participant, 3).Name);
+        map.Assign("Team", null); map.Assign("Team3", null);
+        row["Mannschaft 2"] = "";
+        Assert.AreSame(participant, importer.ImportRow(row));
+        Assert.IsNull(model.GetTeamAssignment(participant, 2));
+        Assert.AreEqual("Club", participant.Team.Name);
+        Assert.AreEqual("Familie Testname", model.GetTeamAssignment(participant, 3).Name);
+        var onlyThird = new RaceMapping(new System.Collections.Generic.List<string> { "Mannschaft 3" });
+        Assert.IsNull(onlyThird.MappedField("Team"));
+        Assert.IsNull(onlyThird.MappedField("Team2"));
+      }
+      finally { model.Close(); }
+    }
+
     public ImportTest()
     {
     }

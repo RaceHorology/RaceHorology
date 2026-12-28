@@ -29,7 +29,10 @@
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <ComboBox x:Name="cmbTotalResult" Margin="5" Grid.Column="0" SelectionChanged="CmbTotalResult_SelectionChanged"/>
+      <StackPanel Grid.Column="0" Orientation="Horizontal">
+        <ComboBox x:Name="cmbTotalResult" Margin="5" SelectionChanged="CmbTotalResult_SelectionChanged"/>
+        <ComboBox x:Name="cmbTeamStanding" Margin="5" Visibility="Collapsed" SelectionChanged="CmbTeamStanding_SelectionChanged"/>
+      </StackPanel>
       <Label x:Name="lblWarning" Content="***** Warning *****" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Foreground="Red" FontSize="16" VerticalAlignment="Center"/>
       <ComboBox x:Name="cmbTotalResultGrouping" Margin="5" Grid.Column="2" SelectionChanged="CmbTotalResultGrouping_SelectionChanged"/>
     </Grid>
@@ -48,7 +51,7 @@
         <GroupStyle>
           <GroupStyle.HeaderTemplate>
             <DataTemplate>
-              <TextBlock FontWeight="Bold" FontSize="14" Text="{Binding Name}"/>
+              <TextBlock FontWeight="Bold" FontSize="14" Text="{Binding Name, TargetNullValue='Ohne Angabe', FallbackValue='Ohne Angabe'}"/>
             </DataTemplate>
           </GroupStyle.HeaderTemplate>
         </GroupStyle>
