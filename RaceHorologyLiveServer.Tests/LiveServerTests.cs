@@ -240,6 +240,30 @@ public class LiveServerTests
     Assert.InRange(channel.ForwardedRequests, 2, 4);
   }
 
+  [Theory]
+  [InlineData("races/0/resultlist", "", "/api/v0.1/races//resultlist")]
+  [InlineData("races/999/runs/1/resultlist", "?groupby=Sex", "/api/v0.1/races//runs/1/resultlist?groupby=sex")]
+  [InlineData("races//runs//nextstarters", "?limit=3", "/api/v0.1/races//runs//nextstarters?limit=3")]
+  [InlineData("races//runs//nextstarters", "?limit=77", "/api/v0.1/races//runs//nextstarters")]
+  [InlineData("races//runs/42/startlist", "", null)]
+  public void ApiPath_IsNormalized(string path, string query, string? expected)
+  {
+    var parsed = new Microsoft.AspNetCore.Http.QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(query));
+    Assert.Equal(expected, LiveEndpoints.NormalizeApiPath(path, parsed));
+  }
+
+  [Fact]
+  public async Task RequestsPerSecond_AreLimited()
+  {
+    using var factory = new LiveServerFactory();
+    await ConnectPublisherAsync(factory, factory.Store.Create(Slug, "Kreismeisterschaft"));
+    var channel = factory.Channel(Slug);
+
+    var requests = Enumerable.Range(0, 100).Select(i => channel.GetAsync("/list" + i)).ToList();
+    Assert.InRange(channel.ForwardedRequests, 1, 40);
+    Assert.Contains(requests, r => r.IsCompletedSuccessfully && r.Result == ApiResult.Busy);
+  }
+
   [Fact]
   public async Task SilentPublisher_LastAnswerIsReturned_ButNotCached()
   {

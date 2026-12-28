@@ -90,6 +90,7 @@ von anderen Rechnern erreichbar (unter Windows muss die Firewall den Port freige
 | `RHLive__ViewerRoot` | Verzeichnis des Web-Clients; wird angelegt, falls es fehlt (die Zuschauerseiten antworten dann mit 503) | `/app/viewer` (Image) |
 | `RHLive__RequestTimeoutSeconds` | Wartezeit auf eine Antwort von Race Horology | `10` |
 | `RHLive__MinRefreshIntervalMilliseconds` | Mindestabstand zweier Anfragen derselben Liste | `1000` |
+| `RHLive__MaxRequestsPerSecond` | Höchstzahl der Anfragen pro Sekunde und Veranstaltung an Race Horology | `20` |
 
 Ohne Caddy: Der Container lauscht auf Port 8080 (HTTP). Ein anderer Reverse-Proxy muss WebSockets weiterleiten und
 `X-Forwarded-For`/`-Proto`/`-Host` setzen. Der Server vertraut diesen Headern und darf deshalb nicht direkt aus dem

@@ -46,7 +46,7 @@ namespace RaceHorologyLiveServer;
 /// </summary>
 public static partial class LiveEndpoints
 {
-  [GeneratedRegex(@"^races/(\d{0,3})/(?:runs/(\d{0,2})/)?(startlist|nextstarters|resultlist|metadata)$", RegexOptions.CultureInvariant)]
+  [GeneratedRegex(@"^races/[0-9]{0,3}/((?:runs/[0-9]?/)?(startlist|nextstarters|resultlist|metadata))$", RegexOptions.CultureInvariant)]
   private static partial Regex ApiPathRegex();
 
   static readonly FileExtensionContentTypeProvider ContentTypes = new();
@@ -154,14 +154,15 @@ public static partial class LiveEndpoints
     if (!match.Success)
       return null;
 
-    var normalized = new StringBuilder("/api/v0.1/").Append(path);
+    // Without the race number, which Race Horology ignores (one link per race); otherwise each number would be a list of its own
+    var normalized = new StringBuilder("/api/v0.1/races//").Append(match.Groups[1].Value);
     var parameters = new List<string>();
 
     string groupBy = query["groupby"].ToString().ToLowerInvariant();
     if (groupBy is "class" or "group" or "sex")
       parameters.Add("groupby=" + groupBy);
 
-    if (match.Groups[3].Value == "nextstarters" && int.TryParse(query["limit"], out int limit) && limit is >= 0 and <= 100)
+    if (match.Groups[2].Value == "nextstarters" && int.TryParse(query["limit"], out int limit) && limit is 3 or 5 or 10 or 20)
       parameters.Add("limit=" + limit);
 
     if (parameters.Count > 0)

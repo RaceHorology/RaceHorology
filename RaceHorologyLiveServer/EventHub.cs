@@ -47,6 +47,7 @@ public record ApiResult(int Status, string Body)
 {
   public static readonly ApiResult Offline = new(StatusCodes.Status503ServiceUnavailable, "Die Zeitnahme ist derzeit nicht verbunden.");
   public static readonly ApiResult Timeout = new(StatusCodes.Status504GatewayTimeout, "Die Zeitnahme hat nicht rechtzeitig geantwortet.");
+  public static readonly ApiResult Busy = new(StatusCodes.Status503ServiceUnavailable, "Der Live-Server ist derzeit ausgelastet.");
 
   /// <summary>An older answer, because Race Horology could not be asked; not cached</summary>
   public bool Stale { get; init; }
@@ -168,6 +169,8 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
   readonly ConcurrentDictionary<int, TaskCompletionSource<ApiResult>> _pending = new();
   long _generation;
   int _nextRequestId;
+  long _requestWindowStart;
+  int _requestsInWindow;
   int _liveMessages;
   int _reportedViewers = -1;
 
@@ -480,6 +483,8 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
       publisher = _publisher;
       if (publisher == null)
         return LastGoodOr(path, ApiResult.Offline);
+      if (!TryCountRequest())
+        return LastGoodOr(path, ApiResult.Busy);
       id = Interlocked.Increment(ref _nextRequestId);
     }
 
@@ -515,6 +520,20 @@ public class EventChannel(string slug, LiveServerOptions options, ILogger logger
   {
     lock (_lock)
       return _lastGood.TryGetValue(path, out var result) ? result with { Stale = true } : error;
+  }
+
+  /// <summary>
+  /// Limits the requests to Race Horology, whatever the viewers ask for; call within the lock
+  /// </summary>
+  bool TryCountRequest()
+  {
+    long now = Environment.TickCount64;
+    if (now - _requestWindowStart >= 1000)
+    {
+      _requestWindowStart = now;
+      _requestsInWindow = 0;
+    }
+    return ++_requestsInWindow <= options.MaxRequestsPerSecond;
   }
 
   void FailPendingRequests()

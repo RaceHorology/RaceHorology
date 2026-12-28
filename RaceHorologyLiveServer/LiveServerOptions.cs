@@ -60,6 +60,9 @@ public class LiveServerOptions
   /// <summary>Minimum interval between two requests of the same list to Race Horology</summary>
   public int MinRefreshIntervalMilliseconds { get; set; } = 1000;
 
+  /// <summary>Maximum number of requests per second and event to Race Horology, for all lists and viewers together</summary>
+  public int MaxRequestsPerSecond { get; set; } = 20;
+
   public string ViewerRootPath(IHostEnvironment env) => Path.GetFullPath(Path.Combine(env.ContentRootPath, ViewerRoot));
 
   public string BaseUrl(HttpRequest request) =>
