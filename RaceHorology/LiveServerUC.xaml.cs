@@ -153,8 +153,18 @@ namespace RaceHorology
         DefaultExt = ".png",
         FileName = string.Format("QR-Code {0}.png", _race)
       };
-      if (dlg.ShowDialog(Window.GetWindow(this)) == true)
+      if (dlg.ShowDialog(Window.GetWindow(this)) != true)
+        return;
+
+      try
+      {
         QRCodeUtils.SaveUrlQRAsPng(url, dlg.FileName);
+      }
+      catch (Exception ex)
+      {
+        MessageBox.Show(Window.GetWindow(this), "Der QR-Code konnte nicht gespeichert werden.\n\n" + ex.Message,
+          "Externer Live-Server", MessageBoxButton.OK, MessageBoxImage.Exclamation);
+      }
     }
 
     private void btnRemoveKey_Click(object sender, RoutedEventArgs e)
