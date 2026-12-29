@@ -43,6 +43,9 @@ using System.Threading;
 namespace RaceHorologyLibTest
 {
   [TestClass]
+  [DeploymentItem(@"resources\FreeSans.ttf", @"resources")]
+  [DeploymentItem(@"resources\FreeSansBold.ttf", @"resources")]
+  [DeploymentItem(@"resources\FreeSansOblique.ttf", @"resources")]
   public class EntryFeeTests
   {
     public TestContext TestContext { get; set; }
