@@ -64,6 +64,7 @@ namespace RaceHorology
   /// </summary>
   public partial class CompetitionUC : UserControl
   {
+
     private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
     AppDataModel _dm;
@@ -717,6 +718,7 @@ namespace RaceHorology
     private void InitializeGlobalConfig()
     {
       ucRaceConfig.Init(_dm.GlobalRaceConfig, null);
+      ucRaceConfig.InitEntryFees(_dm, null);
 
       ucRaceConfigSaveOrReset.Init(
         "Konfigurationsänderungen",
@@ -727,20 +729,27 @@ namespace RaceHorology
 
     private bool globalConfig_ExistingChanges()
     {
-      return ucRaceConfig.ExistingChanges();
+      return ucRaceConfig.ExistingChanges() || ucRaceConfig.EntryFeesHaveChanges;
     }
 
     private void globalConfig_SaveChanges()
     {
+      bool feeChanges = ucRaceConfig.EntryFeesHaveChanges;
+      bool normalChanges = ucRaceConfig.ExistingChanges();
       RaceConfiguration cfg = ucRaceConfig.GetConfig();
-      _dm.GlobalRaceConfig = cfg;
-
-      ucRaceConfig.Init(_dm.GlobalRaceConfig, null);
+      ucRaceConfig.SaveEntryFees();
+      // Avoid reconfiguring all races when only the fee settings changed.
+      if (!feeChanges || normalChanges)
+      {
+        _dm.GlobalRaceConfig = cfg;
+        ucRaceConfig.Init(_dm.GlobalRaceConfig, null);
+      }
     }
 
     private void globalConfig_ResetChanges()
     {
       ucRaceConfig.ResetChanges();
+      ucRaceConfig.ResetEntryFees();
     }
 
     #endregion

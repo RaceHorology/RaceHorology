@@ -1,4 +1,4 @@
-/*
+﻿/*
  *  Copyright (C) 2019 - 2026 by Sven Flossmann & Co-Authors (CREDITS.TXT)
  *
  *  This file is part of Race Horology.
@@ -1484,6 +1484,74 @@ namespace RaceHorologyLib
 
     #endregion
 
+    #region Entry fees
+    public Dictionary<string, decimal> ReadNativeEntryFees()
+    {
+      var fees = new Dictionary<string, decimal>();
+      using (var cmd = new OleDbCommand("SELECT nenngeld FROM tblBewerb", _conn))
+      {
+        var value = cmd.ExecuteScalar();
+        fees[""] = value == null || value == DBNull.Value ? 0m : Convert.ToDecimal(value);
+      }
+      using (var cmd = new OleDbCommand("SELECT id, nenngeld FROM tblKlasse", _conn))
+      using (var reader = cmd.ExecuteReader())
+        while (reader.Read())
+          fees[reader["id"].ToString()] = reader["nenngeld"] == DBNull.Value ? fees[""] : Convert.ToDecimal(reader["nenngeld"]);
+      return fees;
+    }
+
+    public void SaveEntryFees(EntryFeeSettings settings, Dictionary<string, decimal> nativeFees)
+    {
+      // Serialize outside the transaction to keep the MDB write lock short.
+      string payload = Newtonsoft.Json.JsonConvert.SerializeObject(settings);
+      // Both the compatible values and the RH extension must succeed or neither is saved.
+      using (var tx = _conn.BeginTransaction())
+      {
+        // Payment-only saves should not repeatedly update every native class row.
+        // Compare raw field values in this same transaction: a NULL must still
+        // be written explicitly, even when its effective fallback is equal.
+        var existing = new Dictionary<string,decimal?>();
+        using (var cmd = new OleDbCommand("SELECT nenngeld FROM tblBewerb", _conn, tx))
+        using (var reader = cmd.ExecuteReader())
+        {
+          if (!reader.Read()) throw new InvalidOperationException("Bewerb für Nenngeld fehlt.");
+          existing[""] = reader.IsDBNull(0) ? (decimal?)null : Convert.ToDecimal(reader.GetValue(0));
+          if (reader.Read()) throw new InvalidOperationException("Nenngeld konnte nicht eindeutig gespeichert werden.");
+        }
+        using (var cmd = new OleDbCommand("SELECT id, nenngeld FROM tblKlasse", _conn, tx))
+        using (var reader = cmd.ExecuteReader())
+          while(reader.Read())
+            existing.Add(reader["id"].ToString(),reader["nenngeld"] == DBNull.Value ? (decimal?)null : Convert.ToDecimal(reader["nenngeld"]));
+        foreach (var pair in nativeFees)
+        {
+          if (!existing.TryGetValue(pair.Key,out var old))
+            throw new InvalidOperationException("Nenngeld konnte nicht eindeutig gespeichert werden.");
+          if (old.HasValue && old.Value == pair.Value) continue;
+          bool global = pair.Key == "";
+          using (var cmd = new OleDbCommand(global ? "UPDATE tblBewerb SET nenngeld = ?" :
+            "UPDATE tblKlasse SET nenngeld = ? WHERE id = ?", _conn, tx))
+          {
+            cmd.Parameters.Add("fee", OleDbType.Currency).Value = pair.Value;
+            if (!global) cmd.Parameters.Add("id", OleDbType.Integer).Value = int.Parse(pair.Key);
+            if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Nenngeld konnte nicht eindeutig gespeichert werden.");
+          }
+        }
+        using (var cmd = new OleDbCommand("DELETE FROM RHMisc WHERE [key] = ?", _conn, tx))
+        {
+          cmd.Parameters.Add("key", OleDbType.VarWChar, 255).Value = EntryFeeSettings.StorageKey;
+          cmd.ExecuteNonQuery();
+        }
+        using (var cmd = new OleDbCommand("INSERT INTO RHMisc ([key], [val]) VALUES (?, ?)", _conn, tx))
+        {
+          cmd.Parameters.Add("key", OleDbType.VarWChar, 255).Value = EntryFeeSettings.StorageKey;
+          cmd.Parameters.Add("val", OleDbType.LongVarWChar).Value = payload;
+          if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Nenngeldkonfiguration konnte nicht gespeichert werden.");
+        }
+        tx.Commit();
+      }
+    }
+    #endregion
+
     #region Store / Get Key Value
     public void StoreKeyValue(string key, string value)
     {
@@ -1735,8 +1803,8 @@ namespace RaceHorologyLib
       {
         id = GetNewId("tblKlasse"); // Figure out the new ID
 
-        string sql = @"INSERT INTO tblKlasse (klname, geschlecht, bis_jahrgang, gruppe, sortpos, id) " +
-                     @"VALUES (@klname, @geschlecht, @bis_jahrgang, @gruppe, @sortpos, @id) ";
+        string sql = @"INSERT INTO tblKlasse (klname, geschlecht, bis_jahrgang, gruppe, sortpos, id, nenngeld) " +
+                     @"VALUES (@klname, @geschlecht, @bis_jahrgang, @gruppe, @sortpos, @id, 0) ";
         cmd = new OleDbCommand(sql, _conn);
       }
 
@@ -2147,7 +2215,7 @@ namespace RaceHorologyLib
       }
       else
       {
-        id = GetNewId("tblMannschaft"); // Figure out the new ID
+        id = ReserveTeamId(true); // Do not reuse IDs of removed teams.
 
         string sql = @"INSERT INTO tblMannschaft (mname, gruppe, sortpos, id) " +
                      @"VALUES (@mname, @gruppe, @sortpos, @id) ";
@@ -2190,6 +2258,8 @@ namespace RaceHorologyLib
       if (id == 0)
         throw new Exception("RemoveTeam: id not found");
 
+      // Preserve the highest allocated ID before deleting the row.
+      ReserveTeamId(false);
       string sql = @"DELETE FROM tblMannschaft " +
                    @"WHERE id = @id";
       OleDbCommand cmd = new OleDbCommand(sql, _conn);
@@ -2200,6 +2270,7 @@ namespace RaceHorologyLib
       {
         Logger.Debug("RemoveTeam(), SQL: {0}", GetDebugSqlString(cmd));
         int temp = cmd.ExecuteNonQuery();
+        if (temp == 1) _id2Teams.Remove(id);
         Logger.Debug("... affected rows: {0}", temp);
       }
       catch (Exception e)
@@ -2430,6 +2501,43 @@ namespace RaceHorologyLib
       }
     }
 
+
+    // Keep an RH-specific high-water mark without altering the native MDB schema.
+    // The reservation commits before creation/deletion; an unused ID is harmless.
+    private uint ReserveTeamId(bool allocate)
+    {
+      const string key = "EntryFeeTeamIdHighWater";
+      using (var tx = _conn.BeginTransaction())
+      {
+        uint maximum = 0;
+        using (var cmd = new OleDbCommand("SELECT MAX(id) FROM tblMannschaft", _conn, tx))
+        {
+          var value = cmd.ExecuteScalar();
+          if (value != null && value != DBNull.Value) maximum = Convert.ToUInt32(value);
+        }
+        using (var cmd = new OleDbCommand("SELECT [val] FROM RHMisc WHERE [key] = ?", _conn, tx))
+        {
+          cmd.Parameters.Add("key", OleDbType.VarWChar, 255).Value = key;
+          var value = cmd.ExecuteScalar();
+          if (value != null && value != DBNull.Value && uint.TryParse(value.ToString(), out var previous))
+            maximum = Math.Max(maximum, previous);
+        }
+        if (allocate) maximum = checked(maximum + 1);
+        using (var cmd = new OleDbCommand("DELETE FROM RHMisc WHERE [key] = ?", _conn, tx))
+        {
+          cmd.Parameters.Add("key", OleDbType.VarWChar, 255).Value = key;
+          cmd.ExecuteNonQuery();
+        }
+        using (var cmd = new OleDbCommand("INSERT INTO RHMisc ([key], [val]) VALUES (?, ?)", _conn, tx))
+        {
+          cmd.Parameters.Add("key", OleDbType.VarWChar, 255).Value = key;
+          cmd.Parameters.Add("val", OleDbType.LongVarWChar).Value = maximum.ToString();
+          if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Mannschafts-ID konnte nicht reserviert werden.");
+        }
+        tx.Commit();
+        return maximum;
+      }
+    }
 
     private uint GetNewId(string table, string field = "id")
     {

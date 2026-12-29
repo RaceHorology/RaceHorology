@@ -237,6 +237,7 @@
         <CheckBox x:Name="chkTeam" Content="Team Wertung" Margin="10 5 5 5" Grid.Column="0"/>
         <local:RaceConfigurationTeamUC x:Name="ucTeam" Grid.Column="1" Width="Auto" HorizontalContentAlignment="Left" HorizontalAlignment="Left"/>
       </Grid>
+      <ContentControl x:Name="entryFeeConfiguration" Margin="0,15,0,0"/>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

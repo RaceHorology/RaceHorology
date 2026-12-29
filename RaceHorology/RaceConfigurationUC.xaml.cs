@@ -58,6 +58,18 @@ namespace RaceHorology
     }
 
 
+    private EntryFeesConfigurationUC EntryFees => entryFeeConfiguration.Content as EntryFeesConfigurationUC;
+    public bool EntryFeesHaveChanges => EntryFees?.HasChanges == true;
+    public bool HasLocalEntryFees => EntryFees?.HasLocal == true;
+    public void SaveEntryFees() => EntryFees?.SaveChanges();
+    public void ResetEntryFees() => EntryFees?.ResetChanges();
+    public void UseGlobalEntryFees() => EntryFees?.UseGlobal();
+
+    public void InitEntryFees(AppDataModel model, Race race)
+    {
+      entryFeeConfiguration.Content = new EntryFeesConfigurationUC(model, race);
+    }
+
     public void Init(RaceConfiguration raceConfig, Race.ERaceType? raceType)
     {
       // ApplicationFolder + raceconfigpresets

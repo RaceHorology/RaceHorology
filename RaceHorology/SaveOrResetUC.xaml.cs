@@ -132,8 +132,8 @@ namespace RaceHorology
               MessageBoxImage.Question);
             if (result == MessageBoxResult.Yes)
             {
-              saveChanges();  // Save changes
-              _tabControl.SelectedItem = newTarget; // Go to the requested tab
+              if (saveChanges())
+                _tabControl.SelectedItem = newTarget; // Go to the requested tab
             }
             else if (result == MessageBoxResult.No)
             {
@@ -153,10 +153,10 @@ namespace RaceHorology
       return _existingChangesCallback != null && _existingChangesCallback();
     }
 
-    private void saveChanges()
+    private bool saveChanges()
     {
-      showStatus(EStatus.Save);
-      _saveChangesCallback();
+      try { _saveChangesCallback(); showStatus(EStatus.Save); return true; }
+      catch (Exception ex) { MessageBox.Show(ex.Message, "Speichern fehlgeschlagen", MessageBoxButton.OK, MessageBoxImage.Error); return false; }
     }
 
     private void resetChanges()

@@ -118,6 +118,8 @@ namespace RaceHorology
       _thisRace.PropertyChanged += thisRace_PropertyChanged;
 
       ucRaceConfig.Init(_thisRace.RaceConfiguration, _thisRace.RaceType);
+      ucRaceConfig.InitEntryFees(_dataModel, _thisRace);
+      updateConfigurationIcon();
 
       ucRaceConfigSaveOrReset.Init(
         "Konfigurationsänderungen",
@@ -133,26 +135,30 @@ namespace RaceHorology
 
     private bool configuration_ExistingChanges()
     {
-      return ucRaceConfig.ExistingChanges();
+      return ucRaceConfig.ExistingChanges() || ucRaceConfig.EntryFeesHaveChanges;
     }
 
     private void configuration_SaveChanges()
     {
-      RaceConfiguration cfg = new RaceConfiguration();
-
-      _thisRace.RaceConfiguration = ucRaceConfig.GetConfig();
+      bool feeChanges = ucRaceConfig.EntryFeesHaveChanges;
+      bool normalChanges = ucRaceConfig.ExistingChanges();
+      var cfg = ucRaceConfig.GetConfig();
+      ucRaceConfig.SaveEntryFees();
+      if (!feeChanges || normalChanges) _thisRace.RaceConfiguration = cfg;
+      updateConfigurationIcon();
 
     }
 
     private void configuration_ResetChanges()
     {
       ucRaceConfig.ResetChanges();
+      ucRaceConfig.ResetEntryFees();
     }
 
 
     private void btnClearConfiguration_Click(object sender, RoutedEventArgs e)
     {
-      if (_thisRace.IsRaceConfigurationLocal || ucRaceConfig.ExistingChanges())
+      if (_thisRace.IsRaceConfigurationLocal || ucRaceConfig.HasLocalEntryFees || configuration_ExistingChanges())
       {
         var result = MessageBox.Show(
           "Soll die lokale Konfiguration verworfen und die globale Konfiguration genutzt werden?",
@@ -164,7 +170,10 @@ namespace RaceHorology
           return;
       }
 
+      try { ucRaceConfig.UseGlobalEntryFees(); }
+      catch (Exception ex) { MessageBox.Show(ex.Message, "Nenngelder"); return; }
       _thisRace.RaceConfiguration = null;
+      updateConfigurationIcon();
     }
 
 
@@ -175,13 +184,19 @@ namespace RaceHorology
 
       ucRaceConfig.Init(_thisRace.RaceConfiguration, _thisRace.RaceType);
 
-      imgTabHeaderConfiguration.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(
-        _thisRace.IsRaceConfigurationLocal ? "/Icons/icons8-umkreist-l-50.png" : "/Icons/icons8-umkreist-g-50.png",
-        UriKind.Relative));
+      updateConfigurationIcon();
 
       // Reset UI
       ConnectUiToRaceRun(_currentRaceRun);
       ucRaceLists.UpdateAll();
+    }
+
+    private void updateConfigurationIcon()
+    {
+      imgTabHeaderConfiguration.Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(
+        (_thisRace.IsRaceConfigurationLocal || ucRaceConfig.HasLocalEntryFees) ? "/Icons/icons8-umkreist-l-50.png" : "/Icons/icons8-umkreist-g-50.png",
+        UriKind.Relative));
+
     }
 
     #endregion

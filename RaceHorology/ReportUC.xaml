@@ -24,6 +24,10 @@
       <ComboBox x:Name="cmbReport" Margin="5" MinWidth="150" HorizontalContentAlignment="Left" Grid.Column="0" FontSize="16" SelectionChanged="cmbReport_SelectionChanged"/>
       <ComboBox x:Name="cmbRaceRun" Margin="5" MinWidth="150" HorizontalContentAlignment="Center" Grid.Column="1" FontSize="16" SelectionChanged="cmbRaceRun_SelectionChanged"/>
       <Label x:Name="lblWarning" Grid.Column="2" Content="***** Warning *****" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Foreground="Red" FontSize="16" VerticalAlignment="Center"/>
+      <StackPanel x:Name="feeReportOptions" Orientation="Horizontal" Grid.Column="3" Visibility="Collapsed">
+        <ContentControl x:Name="feeOptionsHost"/>
+        <ComboBox x:Name="cmbFeeGrouping" Margin="5" SelectionChanged="cmbFeeGrouping_SelectionChanged"/>
+      </StackPanel>
     </Grid>
 
     <Grid x:Name="grdBottom" Width="Auto" Grid.Row="2">
