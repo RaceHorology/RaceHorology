@@ -102,6 +102,10 @@ namespace RaceHorologyLib
 
     public event CurrentRaceChangedHandler CurrentRaceChanged;
 
+    // Fired only after the combined MDB fee transaction has committed.
+    public event EventHandler<EventArgs> EntryFeesChanged;
+    internal void NotifyEntryFeesChanged() => EntryFeesChanged?.Invoke(this, EventArgs.Empty);
+
 
     #region Implementation of ILiveDateTimeProvider
     public event LiveDateTimeChangedHandler LiveDateTimeChanged;

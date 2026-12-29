@@ -107,6 +107,8 @@
     <Compile Include="ObjectExtensions.cs" />
     <Compile Include="OfflineTimingMeasurement.cs" />
     <Compile Include="PDFReports.cs" />
+    <Compile Include="EntryFees.cs" />
+    <Compile Include="EntryFeeReport.cs" />
     <Compile Include="PrintCertificate.cs" />
     <Compile Include="Progress.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

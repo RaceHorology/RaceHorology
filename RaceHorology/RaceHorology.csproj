@@ -221,6 +221,7 @@
     <Compile Include="ClassesAndGroupsUC.xaml.cs">
       <DependentUpon>ClassesAndGroupsUC.xaml</DependentUpon>
     </Compile>
+    <Compile Include="EntryFeesDlg.cs" />
     <Compile Include="CompetitionUC.xaml.cs">
       <DependentUpon>CompetitionUC.xaml</DependentUpon>
     </Compile>
