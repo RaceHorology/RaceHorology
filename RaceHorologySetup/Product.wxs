@@ -441,6 +441,9 @@
       <Component Id="raceconfigpresets_DSV_Schueler_U14U16.preset" Guid="ff76151c-61f1-4954-93fd-a9a521e6ede5">
         <File Id="raceconfigpresets_DSV_Schueler_U14U16.preset" KeyPath="yes" Source="$(var.HarvestPath)\raceconfigpresets\DSV Schüler U14-U16.preset" />
       </Component>
+      <Component Id="raceconfigpresets_DSV_Skitty_Cup.preset" Guid="b7b40fb1-ddbd-43a0-ae48-afbc9bfed394">
+        <File Id="raceconfigpresets_DSV_Skitty_Cup.preset" KeyPath="yes" Source="$(var.HarvestPath)\raceconfigpresets\DSV Skitty-Cup.preset" />
+      </Component>
       <Component Id="raceconfigpresets_FISRennenMen.preset" Guid="f1d8be12-ebcb-456f-b0ef-29bba7d25c6e">
         <File Id="raceconfigpresets_FISRennenMen.preset" KeyPath="yes" Source="$(var.HarvestPath)\raceconfigpresets\FIS Rennen Men.preset" />
       </Component>

@@ -50,6 +50,7 @@ namespace RaceHorologyLibTest
   {
     public RaceConfigurationTest()
     {
+      System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Threading.SynchronizationContext());
     }
 
     private TestContext testContextInstance;
@@ -476,6 +477,7 @@ namespace RaceHorologyLibTest
     [TestMethod]
     [DeploymentItem(@"raceconfigpresets\DSV Erwachsene.preset", @"raceconfigpresets")]
     [DeploymentItem(@"raceconfigpresets\DSV Schüler U14-U16.preset", @"raceconfigpresets")]
+    [DeploymentItem(@"raceconfigpresets\DSV Skitty-Cup.preset", @"raceconfigpresets")]
     [DeploymentItem(@"raceconfigpresets\FIS Rennen Men.preset", @"raceconfigpresets")]
     [DeploymentItem(@"raceconfigpresets\FIS Rennen Women.preset", @"raceconfigpresets")]
     [DeploymentItem(@"raceconfigpresets\Inline (allgemein).preset", @"raceconfigpresets")]
@@ -506,6 +508,12 @@ namespace RaceHorologyLibTest
       Assert.AreEqual(CompetitionProperties.ECompetitionType.DSV_SchoolPoints, config.InternalDSVAlpinCompetitionTypeWrite);
       model.GlobalRaceConfig = config;
       Assert.AreEqual(CompetitionProperties.ECompetitionType.DSV_SchoolPoints, db.GetCompetitionProperties().Type);
+
+      config = cfgPresets.GetConfiguration("DSV Skitty-Cup");
+      Assert.AreEqual(CompetitionProperties.ECompetitionType.Parallel, config.InternalDSVAlpinCompetitionTypeWrite);
+      model.GlobalRaceConfig = config;
+      Assert.AreEqual(CompetitionProperties.ECompetitionType.Parallel, db.GetCompetitionProperties().Type);
+      Assert.IsFalse(db.GetCompetitionProperties().WithPoints);
 
       config = cfgPresets.GetConfiguration("FIS Rennen Men");
       Assert.AreEqual(CompetitionProperties.ECompetitionType.FIS_Men, config.InternalDSVAlpinCompetitionTypeWrite);
@@ -616,6 +624,63 @@ namespace RaceHorologyLibTest
       Assert.IsTrue(db.GetCompetitionProperties().FieldActiveCode);
       Assert.IsTrue(db.GetCompetitionProperties().FieldActiveYear);
       Assert.IsTrue(db.GetCompetitionProperties().FieldActiveNation);
+    }
+
+
+    /// <summary>
+    /// DSV Skitty-Cup: start lists grouped by class and within a class by start number,
+    /// each class (birth year and sex) is ranked by the sum of both runs,
+    /// NiZ/DIS/NQ get the Sollzeit (worst time of their class + 2s)
+    /// </summary>
+    [TestMethod]
+    [DeploymentItem(@"raceconfigpresets\DSV Skitty-Cup.preset", @"raceconfigpresets")]
+    public void Preset_DSVSkittyCup()
+    {
+      var cfg = new RaceConfigurationPresets("raceconfigpresets").GetConfiguration("DSV Skitty-Cup");
+
+      var tg = new TestDataGenerator();
+      tg.createCatsClassesGroups();
+      var race = tg.Model.GetRace(0);
+      race.RaceConfiguration = cfg;
+      new ViewConfigurator(race).ConfigureRace(race);
+      Assert.AreEqual(2, race.GetMaxRun());
+
+      // The class 2011 got the lower start numbers, but the class 2010 is sorted first
+      var c2010 = tg.findClass("2M (2010)");
+      var c2011 = tg.findClass("2M (2011)");
+      var cM = tg.findCat('M');
+      tg.createRaceParticipant(cla: c2011, cat: cM);
+      tg.createRaceParticipant(cla: c2011, cat: cM);
+      tg.createRaceParticipant(cla: c2010, cat: cM);
+      tg.createRaceParticipant(cla: c2010, cat: cM);
+      tg.createRaceParticipant(cla: c2010, cat: cM);
+
+      var run1 = race.GetRun(0);
+      var run2 = race.GetRun(1);
+      run1.SetRunTime(race.GetParticipant(1), TimeSpan.FromSeconds(60));
+      run1.SetResultCode(race.GetParticipant(2), RunResult.EResultCode.NiZ);
+      run1.SetRunTime(race.GetParticipant(3), TimeSpan.FromSeconds(50));
+      run1.SetResultCode(race.GetParticipant(4), RunResult.EResultCode.DIS);
+      run1.SetRunTime(race.GetParticipant(5), TimeSpan.FromSeconds(55));
+      run2.SetRunTime(race.GetParticipant(1), TimeSpan.FromSeconds(60));
+      run2.SetRunTime(race.GetParticipant(2), TimeSpan.FromSeconds(59));
+      run2.SetRunTime(race.GetParticipant(3), TimeSpan.FromSeconds(52));
+      run2.SetRunTime(race.GetParticipant(4), TimeSpan.FromSeconds(51));
+      run2.SetRunTime(race.GetParticipant(5), TimeSpan.FromSeconds(50));
+
+      foreach (var run in new[] { run1, run2 })
+        CollectionAssert.AreEqual(new uint[] { 3, 4, 5, 1, 2 },
+          System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(run.GetStartListProvider().GetViewList(), x => x.StartNumber)));
+
+      // 2010: Sollzeit run 1 = 55 + 2 = 57 (worst of all would give 62) => 3: 102, 5: 105, 4: 108
+      // 2011: Sollzeit run 1 = 60 + 2 = 62 => 1: 120, 2: 121
+      var results = race.GetResultViewProvider().GetView().ViewToList<RaceResultItem>();
+      CollectionAssert.AreEqual(new uint[] { 3, 5, 4, 1, 2 },
+        System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(results, x => x.Participant.StartNumber)));
+      CollectionAssert.AreEqual(new uint[] { 1, 2, 3, 1, 2 },
+        System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(results, x => x.Position)));
+      CollectionAssert.AreEqual(new TimeSpan?[] { TimeSpan.FromSeconds(102), TimeSpan.FromSeconds(105), TimeSpan.FromSeconds(108), TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(121) },
+        System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(results, x => x.TotalTime)));
     }
 
 
